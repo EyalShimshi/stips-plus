@@ -11,6 +11,7 @@ import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
@@ -76,6 +77,7 @@ import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.lifecycle.Lifecycle
@@ -135,6 +137,10 @@ import io.github.eyalshimshi.betterstips.ui.penpals.PenPalsScreen
 import io.github.eyalshimshi.betterstips.ui.profile.ProfileScreen
 import io.github.eyalshimshi.betterstips.ui.question.QuestionActionsHost
 import io.github.eyalshimshi.betterstips.ui.question.QuestionScreen
+import io.github.eyalshimshi.betterstips.ui.search.LocalScreenVisibilityScope
+import io.github.eyalshimshi.betterstips.ui.search.LocalSharedTransitionScope
+import io.github.eyalshimshi.betterstips.ui.search.SEARCH_MORPH_MS
+import io.github.eyalshimshi.betterstips.ui.search.SearchMorphEasing
 import io.github.eyalshimshi.betterstips.ui.search.SearchScreen
 import io.github.eyalshimshi.betterstips.ui.settings.NetLogScreen
 import io.github.eyalshimshi.betterstips.ui.settings.SettingsPage
@@ -196,8 +202,8 @@ object Routes {
     const val ASK = "ask?channel={channel}"
     const val SEND_TO = "send?text={text}"
 
-    /** Searching questions (#51): [search]'s query, and whether the Questions | Topics | People tabs show. */
-    const val SEARCH = "search?q={q}&tabs={tabs}"
+    /** Searching (#51): the search screen, with [search]'s query when it opens on one. */
+    const val SEARCH = "search?q={q}"
 
     /** A feed someone shared, shown before it's added (v0.25): its link, as it came. */
     const val FEED_LINK = "feedlink?link={link}"
@@ -227,14 +233,8 @@ object Routes {
     /** Picking up to five chats for [text] (v0.19): shared from another app, or forwarded from a chat. */
     fun sendTo(text: String) = "send?text=" + Uri.encode(text)
 
-    /** The questions found for [query] (#51); with [tabs], the search screen with topics and people too. */
-    fun search(query: String, tabs: Boolean): String {
-        val params = buildList {
-            if (query.isNotEmpty()) add("q=" + Uri.encode(query))
-            if (tabs) add("tabs=1")
-        }
-        return if (params.isEmpty()) "search" else "search?" + params.joinToString("&")
-    }
+    /** The search screen (#51): typing, or searching [query] at once when it has one. */
+    fun search(query: String = ""): String = if (query.isEmpty()) "search" else "search?q=" + Uri.encode(query)
 
     /** The tab the app opens on (#8). */
     fun tab(start: StartTab) = when (start) {
@@ -751,19 +751,29 @@ private fun BottomBar(
  * Screen-to-screen motion (DESIGN-PHILOSOPHY §5). A new screen slides in over the current one, which drifts a
  * quarter of the way back; going back reverses it. Tabs cross-fade. During the predictive back gesture the screen
  * follows the finger toward the side it was swiped from, instead of shrinking. Short since v0.15 (#18): 200 ms with
- * Material's decelerating curve, so most of the move happens at once.
+ * Material's decelerating curve, so most of the move happens at once. [searchMorph] (v0.26, kept by "Less"): Home's
+ * search bar unfolds into the search screen, which opens down from it over Home, and folds back up into the bar.
  */
-private class NavMotion(private val animate: Boolean) {
+private class NavMotion(private val animate: Boolean, private val searchMorph: Boolean) {
     private val tabRoutes = tabs.map { it.route }.toSet()
     private val emphasized = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
     private val slide = tween<IntOffset>(SLIDE_MS, easing = emphasized)
     private val follow = tween<IntOffset>(SLIDE_MS, easing = LinearEasing)
+    private val unfold = tween<IntSize>(SEARCH_MORPH_MS, easing = SearchMorphEasing)
+    private val unfoldFollow = tween<IntSize>(SEARCH_MORPH_MS, easing = LinearEasing)
 
     private fun AnimatedContentTransitionScope<NavBackStackEntry>.betweenTabs(): Boolean =
         initialState.destination.route in tabRoutes && targetState.destination.route in tabRoutes
 
+    private fun AnimatedContentTransitionScope<NavBackStackEntry>.homeToSearch(): Boolean =
+        searchMorph && initialState.destination.route == Routes.HOME && targetState.destination.route == Routes.SEARCH
+
+    private fun AnimatedContentTransitionScope<NavBackStackEntry>.searchToHome(): Boolean =
+        searchMorph && initialState.destination.route == Routes.SEARCH && targetState.destination.route == Routes.HOME
+
     val enter: AnimatedContentTransitionScope<NavBackStackEntry>.() -> EnterTransition = {
         when {
+            homeToSearch() -> expandVertically(unfold, expandFrom = Alignment.Top) + fadeIn(tween(SEARCH_MORPH_MS / 2))
             !animate -> EnterTransition.None
             betweenTabs() -> fadeIn(tween(FADE_IN_MS, delayMillis = FADE_OUT_MS))
             else -> slideIntoContainer(AnimatedContentTransitionScope.SlideDirection.Start, slide)
@@ -771,6 +781,8 @@ private class NavMotion(private val animate: Boolean) {
     }
     val exit: AnimatedContentTransitionScope<NavBackStackEntry>.() -> ExitTransition = {
         when {
+            // Home stays as it is under the search screen, its bar there to become the field.
+            homeToSearch() -> ExitTransition.KeepUntilTransitionsFinished
             !animate -> ExitTransition.None
             betweenTabs() -> fadeOut(tween(FADE_OUT_MS))
             else -> slideOutOfContainer(AnimatedContentTransitionScope.SlideDirection.Start, slide) { it / 4 }
@@ -778,6 +790,7 @@ private class NavMotion(private val animate: Boolean) {
     }
     val popEnter: AnimatedContentTransitionScope<NavBackStackEntry>.() -> EnterTransition = {
         when {
+            searchToHome() -> EnterTransition.None
             !animate -> EnterTransition.None
             betweenTabs() -> fadeIn(tween(FADE_IN_MS, delayMillis = FADE_OUT_MS))
             else -> slideIntoContainer(AnimatedContentTransitionScope.SlideDirection.End, slide) { it / 4 }
@@ -785,6 +798,7 @@ private class NavMotion(private val animate: Boolean) {
     }
     val popExit: AnimatedContentTransitionScope<NavBackStackEntry>.() -> ExitTransition = {
         when {
+            searchToHome() -> shrinkVertically(unfold, shrinkTowards = Alignment.Top) + fadeOut(tween(SEARCH_MORPH_MS))
             !animate -> ExitTransition.None
             betweenTabs() -> fadeOut(tween(FADE_OUT_MS))
             else -> slideOutOfContainer(AnimatedContentTransitionScope.SlideDirection.End, slide)
@@ -794,6 +808,7 @@ private class NavMotion(private val animate: Boolean) {
     // The Int is the edge the back swipe started from (0 = left, 1 = right).
     val predictivePopEnter: AnimatedContentTransitionScope<NavBackStackEntry>.(Int) -> EnterTransition = { edge ->
         when {
+            searchToHome() -> EnterTransition.None
             !animate -> EnterTransition.None
             betweenTabs() -> fadeIn(tween(SLIDE_MS, easing = LinearEasing))
             else -> slideInHorizontally(follow) { full -> if (edge == EDGE_LEFT) -full / 4 else full / 4 }
@@ -801,6 +816,8 @@ private class NavMotion(private val animate: Boolean) {
     }
     val predictivePopExit: AnimatedContentTransitionScope<NavBackStackEntry>.(Int) -> ExitTransition = { edge ->
         when {
+            searchToHome() -> shrinkVertically(unfoldFollow, shrinkTowards = Alignment.Top) +
+                fadeOut(tween(SEARCH_MORPH_MS, easing = LinearEasing))
             !animate -> ExitTransition.None
             betweenTabs() -> fadeOut(tween(SLIDE_MS, easing = LinearEasing))
             else -> slideOutHorizontally(follow) { full -> if (edge == EDGE_LEFT) full else -full }
@@ -818,11 +835,12 @@ private class NavMotion(private val animate: Boolean) {
 @Composable
 private fun AppNavHost(navController: NavHostController, modifier: Modifier, onNotificationsSeen: () -> Unit, onMessage: (String) -> Unit) {
     val animate = LocalAppSettings.current.motion.screens
+    val searchMorph = LocalAppSettings.current.motion.search
     val container = LocalAppContainer.current
     val context = LocalContext.current
     val session by container.session.session.collectAsStateWithLifecycle()
     val signedIn = session.signedIn
-    val motion = remember(animate) { NavMotion(animate) }
+    val motion = remember(animate, searchMorph) { NavMotion(animate, searchMorph) }
     // The start tab is read once, so changing it in Settings applies the next time the app opens (#8).
     val startRoute = rememberSaveable { Routes.tab(container.settings.settings.value.startTab) }
     fun openQuestion(id: Long) = navController.navigate(Routes.question(id))
@@ -847,10 +865,13 @@ private fun AppNavHost(navController: NavHostController, modifier: Modifier, onN
         navigateToTab(navController, Routes.PROFILE)
     }
 
+    // The screens share a layout so Home's search bar can become the search screen's field (v0.26).
+    SharedTransitionLayout(modifier) {
+    CompositionLocalProvider(LocalSharedTransitionScope provides this) {
     NavHost(
         navController = navController,
         startDestination = startRoute,
-        modifier = modifier,
+        modifier = Modifier.fillMaxSize(),
         enterTransition = motion.enter,
         exitTransition = motion.exit,
         popEnterTransition = motion.popEnter,
@@ -859,16 +880,16 @@ private fun AppNavHost(navController: NavHostController, modifier: Modifier, onN
         predictivePopExitTransition = motion.predictivePopExit,
     ) {
         composable(Routes.HOME) {
-            HomeScreen(
-                onOpenQuestion = ::openQuestion,
-                onOpenTopic = ::openTopic,
-                onSearchQuestions = { query -> navController.navigate(Routes.search(query, tabs = false)) },
-                onOpenSearch = { navController.navigate(Routes.search("", tabs = true)) { launchSingleTop = true } },
-                onOpenNotifications = { navController.navigate(Routes.NOTIFICATIONS) { launchSingleTop = true } },
-                onOpenHot = { navController.navigate(Routes.HOT) { launchSingleTop = true } },
-                onAsk = { channelId -> if (signedIn) navController.navigate(Routes.ask(channelId)) { launchSingleTop = true } else signIn() },
-                onOpenProfile = ::openUser,
-            )
+            CompositionLocalProvider(LocalScreenVisibilityScope provides this) {
+                HomeScreen(
+                    onOpenQuestion = ::openQuestion,
+                    onOpenTopic = ::openTopic,
+                    onOpenSearch = { navController.navigate(Routes.search()) { launchSingleTop = true } },
+                    onOpenNotifications = { navController.navigate(Routes.NOTIFICATIONS) { launchSingleTop = true } },
+                    onOpenHot = { navController.navigate(Routes.HOT) { launchSingleTop = true } },
+                    onAsk = { channelId -> if (signedIn) navController.navigate(Routes.ask(channelId)) { launchSingleTop = true } else signIn() },
+                )
+            }
         }
         composable(Routes.PENPALS) {
             PenPalsScreen(onOpenConversation = ::openConversation, onSignIn = ::signIn)
@@ -970,19 +991,16 @@ private fun AppNavHost(navController: NavHostController, modifier: Modifier, onN
                     type = NavType.StringType
                     defaultValue = ""
                 },
-                navArgument("tabs") {
-                    type = NavType.IntType
-                    defaultValue = 0
-                },
             ),
         ) { entry ->
-            SearchScreen(
-                initialQuery = entry.arguments?.getString("q").orEmpty(),
-                tabs = entry.arguments?.getInt("tabs") == 1,
-                onBack = ::back,
-                onOpenTopic = ::openTopic,
-                onOpenProfile = ::openUser,
-            )
+            CompositionLocalProvider(LocalScreenVisibilityScope provides this) {
+                SearchScreen(
+                    initialQuery = entry.arguments?.getString("q").orEmpty(),
+                    onBack = ::back,
+                    onOpenTopic = ::openTopic,
+                    onOpenProfile = ::openUser,
+                )
+            }
         }
         composable(Routes.TOPIC, arguments = listOf(navArgument("name") { type = NavType.StringType })) { entry ->
             TopicScreen(
@@ -1096,6 +1114,8 @@ private fun AppNavHost(navController: NavHostController, modifier: Modifier, onN
         composable(Routes.NETLOG) {
             NetLogScreen(onBack = ::back)
         }
+    }
+    }
     }
 }
 

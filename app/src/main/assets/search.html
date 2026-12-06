@@ -1,9 +1,10 @@
 <!doctype html>
 <!--
-  Question search (#51, v0.26): Stips' own Google search engine (the one the website's search box uses), results only,
-  drawn in the app's colors. SearchWebView loads it from the app at https://appassets.androidplatform.net/stipsplus/
-  search.html with the query and the look in the address, and runs new queries through window.stipsPlus. The page
-  tells the app how it's doing through its title: "loading:N", "done:N" or "error:N".
+  Stips+ (#51, v0.26): question results from Stips' own search engine (Google Programmable Search, the one behind
+  stips.co.il's search box). Google's element runs the search, its paging, its branding and its ads; its "results
+  ready" hook (documented by Google for drawing results in a site's own style) hands this page each result, which it
+  draws as the app's question rows. The app loads search.html with the query, the sort and its colors in the address,
+  and runs new searches through window.stipsPlus. The page answers only through its title: loading:N, done:N, error:N.
 -->
 <html lang="he" dir="rtl">
 <head>
@@ -12,144 +13,101 @@
 <title>loading:0</title>
 <style>
 :root {
-  --bg: #fbfdf9;
-  --fg: #191c1a;
-  --muted: #404943;
-  --primary: #006c4c;
-  --onprimary: #ffffff;
-  --surface: #eceeea;
-  --outline: #c0c9c1;
+  --bg: #fdfbff; --fg: #1a1b20; --muted: #44474f; --primary: #3d5ba9; --onprimary: #ffffff;
+  --surface: #e8e7ef; --outline: #c4c6d0; --sc: #dae2f9; --onsc: #131c2b;
   color-scheme: light;
 }
 html.dark { color-scheme: dark; }
-html, body { margin: 0; padding: 0; background: var(--bg); color: var(--fg); }
-body { font-family: sans-serif; padding: 0 16px 32px; -webkit-tap-highlight-color: transparent; }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; padding: 0; background: var(--bg); color: var(--fg); font-family: sans-serif; -webkit-text-size-adjust: 100%; }
+body { padding: 0 0 20px; overflow-wrap: anywhere; }
 
-/* Google's element in the app's colors. The class names are Google's own (as of Dec 2026). */
-#results .gsc-control-cse, #results .gsc-control-cse * { font-family: sans-serif !important; box-sizing: border-box; }
-#results .gsc-control-cse, #results .gsc-control-wrapper-cse, #results .gsc-wrapper, #results .gsc-resultsbox-visible {
-  background: transparent !important; border: 0 !important; padding: 0 !important; margin: 0 !important;
+/* Google's frame: no boxes, borders or paddings of its own; the page is the app's. */
+#results, #results * { font-family: sans-serif !important; }
+#results .gsc-control-cse, #results .gsc-control-wrapper-cse, #results .gsc-results-wrapper-nooverlay,
+#results .gsc-wrapper, #results .gsc-resultsbox-visible, #results .gsc-results, #results .gsc-webResult,
+#results .gsc-webResult.gsc-result, #results .gsc-expansionArea, #results .gsc-above-wrapper-area {
+  background: transparent !important; border: 0 !important; box-shadow: none !important;
+  margin: 0 !important; padding: 0 !important; width: auto !important;
 }
-#results .gsc-results { width: auto !important; padding: 0 !important; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+#results .gsc-above-wrapper-area-container, #results .gsc-above-wrapper-area table { width: 100% !important; border: 0 !important; }
+#results .gsc-orderby-container, #results .gsc-orderby, #results .gsc-selected-option-container { display: none !important; }
+#results .gsc-result-info {
+  color: var(--muted) !important; font-size: 12px !important; line-height: 16px !important; padding: 6px 16px 2px !important; margin: 0 !important;
+}
+/* Google writes the count in its engine's language (Hebrew) whatever the page asks for: in English it goes. */
+html:lang(en) #results .gsc-result-info { display: none !important; }
 
-/* How many were found, and their order */
-#results .gsc-above-wrapper-area { border: 0 !important; padding: 10px 0 2px !important; }
-#results .gsc-above-wrapper-area-container { width: 100% !important; }
-#results .gsc-result-info { color: var(--muted) !important; font-size: 12px !important; padding: 0 !important; }
-#results .gsc-orderby-label { color: var(--muted) !important; font-size: 12px !important; }
-#results .gsc-option-menu-container { background: var(--surface) !important; border-radius: 999px !important; padding: 2px 4px 2px 10px !important; }
-html[dir=rtl] #results .gsc-option-menu-container { padding: 2px 10px 2px 4px !important; }
-#results .gsc-selected-option-container {
-  background-color: transparent !important; color: var(--fg) !important; border: 0 !important; border-radius: 999px !important;
-  box-shadow: none !important; font-size: 13px !important; min-width: 0 !important; max-width: none !important;
+/* A result, as the app's question row: a 56 dp squircle, the title, then the words around what was searched. */
+#results .sp-row {
+  display: flex; align-items: flex-start; gap: 16px; padding: 12px 16px; color: var(--fg); text-decoration: none;
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
 }
-#results .gsc-option-menu {
-  background: var(--surface) !important; border: 0 !important; border-radius: 12px !important; padding: 6px 0 !important;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, .28) !important;
+#results .sp-row:active { background: color-mix(in srgb, var(--fg) 10%, transparent); }
+#results .sp-cover {
+  flex: none; width: 56px; height: 56px; border-radius: 28%; overflow: hidden; background: var(--sc); color: var(--onsc);
+  display: flex; align-items: center; justify-content: center; font-size: 23px; font-weight: 600; line-height: 1;
 }
-/* The order's menu opens into the page, not off its edge. */
-html[dir=rtl] #results .gsc-option-menu { left: 0 !important; right: auto !important; }
-html[dir=ltr] #results .gsc-option-menu { right: 0 !important; left: auto !important; }
-#results .gsc-option-menu-item { color: var(--fg) !important; font-size: 14px !important; padding: 8px 16px !important; }
-#results .gsc-option-menu-item-highlighted { background: transparent !important; }
+#results .sp-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+#results .sp-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+#results .sp-title { font-size: 16px !important; line-height: 24px !important; font-weight: 500 !important; color: var(--fg) !important; }
+#results .sp-title b { font-weight: 700 !important; }
+#results .sp-snippet { margin-top: 2px; font-size: 14px !important; line-height: 20px !important; color: var(--muted) !important; }
+#results .sp-snippet b { color: var(--fg) !important; font-weight: 600 !important; }
+#results .sp-date { color: var(--fg); font-weight: 500; }
+#results .sp-none { text-align: center; padding: 48px 24px; color: var(--muted); font-size: 15px; line-height: 22px; }
 
-/* A result: one tap target, laid out by the look below */
-#results .gsc-webResult.gsc-result { background: transparent !important; border: 0 !important; margin: 0 !important; padding: 0 !important; }
-#results .gs-webResult.gs-result { position: relative; display: grid !important; column-gap: 12px; align-items: start; padding: 12px 0; }
-#results .gs-webResult .gsc-table-result, #results .gs-webResult .gsc-table-cell-snippet-close { display: contents !important; }
-#results .gs-webResult .gsc-table-cell-snippet-close > .gs-title,
-#results .gsc-url-top, #results .gsc-url-bottom, #results .gs-visibleUrl, #results .gs-per-result-labels, #results .gs-richsnippet-box {
-  display: none !important;
-}
-#results .gs-webResult > .gsc-thumbnail { grid-area: thumb; padding: 0 !important; margin: 0 !important; display: block !important; }
-#results .gs-webResult .gsc-thumbnail-inside { grid-area: title; padding: 0 !important; }
-#results .gs-webResult .gs-snippet { grid-area: snippet; }
-#results .gs-image-box, #results a.gs-image { float: none !important; display: block !important; width: auto !important; height: auto !important; padding: 0 !important; margin: 0 !important; }
-#results img.gs-image { display: block; max-width: none !important; max-height: none !important; border: 0 !important; object-fit: cover; }
-#results .gs-title, #results .gs-title * {
-  color: var(--fg) !important; font-size: 16px !important; line-height: 22px !important; font-weight: 500 !important;
-  text-decoration: none !important; height: auto !important; overflow: visible !important; white-space: normal !important;
-}
-#results .gs-title b { font-weight: 700 !important; }
-#results .gs-snippet {
-  color: var(--muted) !important; font-size: 14px !important; line-height: 20px !important; margin: 2px 0 0 !important;
-  display: -webkit-box !important; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
-}
-#results .gs-snippet b { color: var(--fg) !important; font-weight: 600 !important; }
-/* The whole result opens the question, through its title's link. */
-#results .gs-webResult .gsc-thumbnail-inside a.gs-title::after { content: ''; position: absolute; inset: 0; z-index: 2; }
-#results .gs-webResult.gs-result:active { background: color-mix(in srgb, var(--fg) 8%, transparent); }
-
-/* Rows: the photo at the start, the title and a few lines next to it */
-html.look-rows #results .gs-webResult.gs-result {
-  grid-template-columns: 76px minmax(0, 1fr); grid-template-areas: "thumb title" "thumb snippet";
-  border-bottom: 1px solid color-mix(in srgb, var(--outline) 55%, transparent);
-}
-html.look-rows #results .gs-webResult.gs-result:not(:has(img.gs-image)) { grid-template-columns: minmax(0, 1fr); grid-template-areas: "title" "snippet"; }
-html.look-rows #results img.gs-image { width: 76px !important; height: 76px !important; border-radius: 14px; }
-
-/* Cards: the photo on top with the title over it, like Home's hot questions */
-html.look-cards #results .gs-webResult.gs-result {
-  grid-template-columns: minmax(0, 1fr); grid-template-areas: "thumb" "title" "snippet";
-  background: var(--surface); border-radius: 20px; overflow: hidden; padding: 0 0 14px; margin: 0 0 12px;
-}
-html.look-cards #results .gs-webResult.gs-result:not(:has(img.gs-image)) { padding-top: 14px; }
-html.look-cards #results .gs-webResult .gsc-thumbnail-inside, html.look-cards #results .gs-webResult .gs-snippet { padding: 0 14px !important; }
-html.look-cards #results .gs-webResult .gs-snippet { margin-top: 8px !important; }
-html.look-cards #results .gs-webResult > .gsc-thumbnail, html.look-cards #results .gs-image-box, html.look-cards #results a.gs-image { width: 100% !important; }
-html.look-cards #results img.gs-image { width: 100% !important; height: 150px !important; }
-html.look-cards #results .gs-webResult.gs-result:has(img.gs-image) .gsc-thumbnail-inside {
-  grid-area: thumb; align-self: end; z-index: 1; padding: 36px 14px 12px !important;
-  background: linear-gradient(to bottom, transparent, rgba(0, 0, 0, .74));
-}
-html.look-cards #results .gs-webResult.gs-result:has(img.gs-image) .gsc-thumbnail-inside .gs-title,
-html.look-cards #results .gs-webResult.gs-result:has(img.gs-image) .gsc-thumbnail-inside .gs-title * { color: #fff !important; font-size: 17px !important; }
-
-/* Compact: words only, more on a screen */
-html.look-compact #results .gs-webResult.gs-result {
-  grid-template-columns: minmax(0, 1fr); grid-template-areas: "title" "snippet"; padding: 10px 0;
-  border-bottom: 1px solid color-mix(in srgb, var(--outline) 55%, transparent);
-}
-html.look-compact #results .gs-webResult > .gsc-thumbnail { display: none !important; }
-html.look-compact #results .gs-title, html.look-compact #results .gs-title * { font-size: 15px !important; line-height: 21px !important; }
-html.look-compact #results .gs-webResult .gs-snippet { -webkit-line-clamp: 2; font-size: 13px !important; line-height: 18px !important; }
-
-/* Nothing found, or "did you mean" */
+/* "Did you mean" */
 #results .gs-spelling, #results .gs-spelling * { color: var(--muted) !important; font-size: 14px !important; }
+#results .gs-spelling { padding: 8px 16px 0 !important; }
 #results .gs-spelling a, #results .gs-spelling a * { color: var(--primary) !important; text-decoration: none !important; }
-#results .gs-no-results-result .gs-snippet {
-  display: block !important; -webkit-line-clamp: unset; text-align: center; padding: 40px 0 !important; color: var(--muted) !important; font-size: 15px !important;
-}
-#results .gs-no-results-result.gs-result { border: 0 !important; }
 
-/* Pages, numbered in the page's direction */
-#results .gsc-cursor-box { margin: 16px 0 4px !important; text-align: center !important; }
-html[dir=rtl] #results .gsc-cursor-box { direction: rtl; }
-#results .gsc-cursor { display: flex !important; flex-wrap: wrap; justify-content: center; gap: 6px; }
-#results .gsc-cursor-page {
-  color: var(--fg) !important; background: var(--surface) !important; border-radius: 999px !important; min-width: 36px;
-  height: 36px; line-height: 36px !important; text-align: center; padding: 0 !important; margin: 0 !important;
-  font-size: 14px !important; text-decoration: none !important;
-}
-#results .gsc-cursor-current-page { background: var(--primary) !important; color: var(--onprimary) !important; font-weight: 600 !important; }
+/* Google's numbered pages stay; the app's Previous, Next and "Page 2 of 10" (below) drive them. */
+#results .gsc-cursor-box { display: none !important; }
 
-/* Google's "Search on Google" link goes (an in-app search, the owner's call); its branding stays */
+/* Google's "Search on Google" link goes (the owner's call: an in-app search); its branding stays, last. */
 #results .gcsc-more-maybe-branding-root { display: none !important; }
-#results .gcsc-find-more-on-google-branding, #results .gcsc-branding {
-  display: flex !important; justify-content: center; border: 0 !important; margin: 10px 0 0 !important; padding: 0 !important; opacity: .85;
+#results .gcsc-find-more-on-google-branding {
+  display: flex !important; flex-direction: column !important; align-items: stretch !important;
+  border: 0 !important; margin: 0 !important; padding: 0 !important;
 }
-html.dark #results .gcsc-branding-clickable { background: #fff; border-radius: 8px; padding: 4px 8px; }
+#results .gcsc-branding {
+  display: flex !important; justify-content: center; align-self: center; border: 0 !important; margin: 14px 0 0 !important; padding: 0 !important; opacity: .85;
+}
+html.dark #results .gcsc-branding-clickable { background: #fff; border-radius: 6px; padding: 3px 6px !important; }
+
+/* The pager: Material buttons, in the page's direction. */
+#pager { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 16px 4px; }
+#pager[hidden] { display: none; }
+#pager .sp-btn {
+  -webkit-appearance: none; appearance: none; border: 0; margin: 0; cursor: pointer; font: inherit;
+  display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 20px 0 14px; border-radius: 20px;
+  font-size: 14px; line-height: 20px; font-weight: 500; letter-spacing: .1px;
+}
+#pager .sp-btn svg { width: 18px; height: 18px; fill: currentColor; flex: none; }
+html[dir=rtl] #pager .sp-btn svg { transform: scaleX(-1); }
+#pager .sp-btn.sp-next { padding: 0 14px 0 20px; }
+#pager .sp-prev { background: var(--sc); color: var(--onsc); }
+#pager .sp-next { background: var(--primary); color: var(--onprimary); }
+#pager .sp-btn:active { filter: brightness(.92); }
+#pager .sp-btn[aria-hidden=true] { visibility: hidden; }
+#pager .sp-page { color: var(--muted); font-size: 14px; line-height: 20px; font-weight: 500; text-align: center; white-space: nowrap; }
 </style>
 </head>
 <body>
 <div id="results"></div>
+<nav id="pager" hidden>
+  <button type="button" class="sp-btn sp-prev" id="prev"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.41 7.41 14 6l-6 6 6 6 1.41-1.41L10.83 12z"/></svg><span id="prevLabel"></span></button>
+  <span class="sp-page" id="pageOf"></span>
+  <button type="button" class="sp-btn sp-next" id="next"><span id="nextLabel"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 6 8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg></button>
+</nav>
 <script>
 (function () {
   'use strict';
   var params = new URLSearchParams(location.search);
   var root = document.documentElement;
   var HEX = /^[0-9a-fA-F]{6}$/;
-  ['bg', 'fg', 'muted', 'primary', 'onprimary', 'surface', 'outline'].forEach(function (name) {
+  ['bg', 'fg', 'muted', 'primary', 'onprimary', 'surface', 'outline', 'sc', 'onsc'].forEach(function (name) {
     var value = params.get(name);
     if (value && HEX.test(value)) root.style.setProperty('--' + name, '#' + value);
   });
@@ -157,13 +115,11 @@ html.dark #results .gcsc-branding-clickable { background: #fff; border-radius: 8
   root.lang = english ? 'en' : 'he';
   root.dir = params.get('dir') === 'ltr' ? 'ltr' : 'rtl';
   if (params.get('dark') === '1') root.classList.add('dark');
-
-  var LOOKS = ['rows', 'cards', 'compact'];
-  function setLook(name) {
-    var picked = LOOKS.indexOf(name) >= 0 ? name : LOOKS[0];
-    LOOKS.forEach(function (look) { root.classList.toggle('look-' + look, look === picked); });
-  }
-  setLook(params.get('look'));
+  var images = params.get('img') !== '0';
+  var noneText = params.get('none') || '';
+  var pageOfText = params.get('pageof') || '{page} / {pages}';
+  document.getElementById('prevLabel').textContent = params.get('prev') || '‹';
+  document.getElementById('nextLabel').textContent = params.get('next') || '›';
 
   var count = 0;
   function signal(state) {
@@ -176,8 +132,22 @@ html.dark #results .gcsc-branding-clickable { background: #fff; border-radius: 8
     signal('error');
     return;
   }
-  var pending = params.get('q') || '';
+  // Google's sort expression for Stips' engine (StipsSearch.sortExpression): "", date:d, date:a, date:r:A:B, ...
+  var SORT = /^[a-z0-9:,]{0,80}$/;
+  function cleanSort(value) { return SORT.test(value || '') ? (value || '') : ''; }
+
+  var results = document.getElementById('results');
+  var pager = document.getElementById('pager');
+  var pageOfEl = document.getElementById('pageOf');
+  var prevBtn = document.getElementById('prev');
+  var nextBtn = document.getElementById('next');
+  var pendingQuery = params.get('q') || '';
+  var pendingSort = cleanSort(params.get('sort'));
+  var sortNow = null;
+  var generation = 0;
+  var gname = null;
   var element = null;
+  var started = false;
   var failed = false;
 
   // Google's search can't run here (its script didn't come, or didn't start): the app shows Retry.
@@ -186,9 +156,155 @@ html.dark #results .gcsc-branding-clickable { background: #fff; border-radius: 8
     signal('error');
   }
 
-  function run(query) {
-    pending = query;
-    if (!element) return;
+  // Google's results come as HTML with <b> around what was searched: only the words and the <b> are kept.
+  function words(html, into) {
+    var template = document.createElement('template');
+    template.innerHTML = html || '';
+    (function copy(from, to) {
+      from.childNodes.forEach(function (node) {
+        if (node.nodeType === 3) {
+          to.appendChild(document.createTextNode(node.nodeValue));
+        } else if (node.nodeType === 1 && node.tagName === 'B') {
+          // Google bolds its "..." between the pieces of a snippet: words only, they stay plain.
+          if (node.textContent.trim() === '...') {
+            to.appendChild(document.createTextNode(node.textContent));
+            return;
+          }
+          var bold = document.createElement('b');
+          copy(node, bold);
+          to.appendChild(bold);
+        } else if (node.nodeType === 1) {
+          copy(node, to);
+        }
+      });
+    })(template.content, into);
+    return into;
+  }
+
+  // The first letter or digit, as the app's monogram covers.
+  function monogram(text) {
+    var match = /[\p{L}\p{N}]/u.exec(text || '');
+    return match ? match[0].toUpperCase() : '?';
+  }
+
+  // Google starts most snippets with the question's date ("6 במאי 2026 ... "); the date shows as the app's meta.
+  var DATE = /^(\s*(?:\d{1,2}\s+\S+\s+\d{4}|[A-Z][a-z]{2,8}\.?\s+\d{1,2},\s+\d{4}))(\s+\.\.\.\s+)/;
+
+  function row(result) {
+    var link = document.createElement('a');
+    link.className = 'sp-row';
+    link.href = result.url;
+    var cover = document.createElement('span');
+    cover.className = 'sp-cover';
+    var thumb = images && result.thumbnailImage && result.thumbnailImage.url;
+    var picture = images && result.image && result.image.url;
+    if (thumb || picture) {
+      var img = document.createElement('img');
+      img.alt = '';
+      img.loading = 'lazy';
+      img.decoding = 'async';
+      img.referrerPolicy = 'no-referrer';
+      img.src = thumb || picture;
+      img.onerror = function () { cover.textContent = monogram(result.titleNoFormatting || result.title); };
+      cover.appendChild(img);
+    } else {
+      cover.textContent = monogram(result.titleNoFormatting || result.title);
+    }
+    var text = document.createElement('span');
+    text.className = 'sp-text';
+    text.appendChild(words(result.title, Object.assign(document.createElement('span'), { className: 'sp-title' })));
+    var snippet = words(result.content, Object.assign(document.createElement('span'), { className: 'sp-snippet' }));
+    snippet.normalize();
+    var first = snippet.firstChild;
+    if (first && first.nodeType === 3) {
+      var date = DATE.exec(first.nodeValue);
+      if (date) {
+        var span = document.createElement('span');
+        span.className = 'sp-date';
+        span.textContent = date[1].trim();
+        first.nodeValue = date[2] + first.nodeValue.slice(date[0].length);
+        snippet.insertBefore(span, first);
+      }
+    }
+    if (snippet.textContent.trim()) text.appendChild(snippet);
+    link.appendChild(cover);
+    link.appendChild(text);
+    return link;
+  }
+
+  // The app's pager, from Google's own numbered pages (hidden): a tap on Previous or Next taps Google's page. It sits
+  // above Google's branding, which stays last. Nothing changes unless it must: the page watches its own changes.
+  function updatePager() {
+    var current = results.querySelector('.gsc-cursor-current-page');
+    var pages = results.querySelectorAll('.gsc-cursor-page');
+    if (!current || pages.length < 2) {
+      pager.hidden = true;
+      return;
+    }
+    var index = Array.prototype.indexOf.call(pages, current);
+    var branding = results.querySelector('.gcsc-branding');
+    if (branding && branding.parentNode) {
+      if (pager.nextSibling !== branding) branding.parentNode.insertBefore(pager, branding);
+    } else if (pager.parentNode !== document.body) {
+      document.body.appendChild(pager);
+    }
+    pager.hidden = false;
+    var text = pageOfText.replace('{page}', String(index + 1)).replace('{pages}', String(pages.length));
+    if (pageOfEl.textContent !== text) pageOfEl.textContent = text;
+    prevBtn.setAttribute('aria-hidden', index > 0 ? 'false' : 'true');
+    nextBtn.setAttribute('aria-hidden', index < pages.length - 1 ? 'false' : 'true');
+    prevBtn.onclick = index > 0 ? function () { go(pages[index - 1]); } : null;
+    nextBtn.onclick = index < pages.length - 1 ? function () { go(pages[index + 1]); } : null;
+  }
+
+  function go(page) {
+    signal('loading');
+    page.click();
+  }
+
+  var pagerQueued = false;
+  new MutationObserver(function () {
+    if (pagerQueued) return;
+    pagerQueued = true;
+    requestAnimationFrame(function () {
+      pagerQueued = false;
+      updatePager();
+    });
+  }).observe(results, { childList: true, subtree: true });
+
+  function attributes(sort) {
+    return {
+      linkTarget: '_self',
+      safeSearch: params.get('safe') === '0' ? 'off' : 'active',
+      enableHistory: false,
+      // Google's element searches the address's own "q" when it's drawn; this page runs each search itself, so the
+      // element reads a name the address never has (one search per query or sort, never the first query again).
+      queryParameterName: 'spq',
+      enableOrderBy: false,
+      mobileLayout: 'disabled',
+      sort_by: sort,
+      noResultsString: noneText || ' '
+    };
+  }
+
+  // A new sort is a new element: Google takes the sort when it draws one (its documented sort_by attribute).
+  function make(sort) {
+    generation += 1;
+    gname = 'stipsplus' + generation;
+    sortNow = sort;
+    var holder = document.createElement('div');
+    holder.id = 'sp' + generation;
+    while (results.firstChild) results.removeChild(results.firstChild);
+    results.appendChild(holder);
+    google.search.cse.element.render({ div: holder.id, tag: 'searchresults-only', gname: gname, attributes: attributes(sort) });
+    element = google.search.cse.element.getElement(gname);
+  }
+
+  function run(query, sort) {
+    pendingQuery = query;
+    pendingSort = sort;
+    if (!started) return;
+    if (sort !== sortNow) make(sort);
     if (query) {
       element.execute(query);
     } else {
@@ -201,18 +317,7 @@ html.dark #results .gcsc-branding-clickable { background: #fff; border-radius: 8
     parsetags: 'explicit',
     initializationCallback: function () {
       try {
-        google.search.cse.element.render({
-          div: 'results',
-          tag: 'searchresults-only',
-          gname: 'stipsplus',
-          attributes: {
-            linkTarget: '_self',
-            safeSearch: params.get('safe') === '0' ? 'off' : 'active',
-            enableHistory: false,
-            noResultsString: params.get('none') || ' '
-          }
-        });
-        element = google.search.cse.element.getElement('stipsplus');
+        make(pendingSort);
       } catch (e) {
         fail();
         return;
@@ -221,18 +326,36 @@ html.dark #results .gcsc-branding-clickable { background: #fff; border-radius: 8
         fail();
         return;
       }
+      started = true;
       failed = false;
-      if (pending) run(pending); else signal('done');
+      if (pendingQuery) run(pendingQuery, pendingSort); else signal('done');
     },
     searchCallbacks: {
       web: {
         starting: function (name, query) {
-          signal('loading');
+          if (name === gname) signal('loading');
           return query;
         },
-        rendered: function () {
-          window.scrollTo(0, 0);
-          signal('done');
+        ready: function (name, query, promos, found, div) {
+          if (name !== gname) return true;
+          var all = (promos || []).concat(found || []);
+          all.forEach(function (result) { if (result && result.url) div.appendChild(row(result)); });
+          if (!all.length) {
+            var none = document.createElement('div');
+            none.className = 'sp-none';
+            none.textContent = noneText;
+            div.appendChild(none);
+          }
+          return true;
+        },
+        rendered: function (name) {
+          if (name !== gname) return;
+          // Google draws its footer (the pages, its branding) right after this.
+          setTimeout(function () {
+            updatePager();
+            window.scrollTo(0, 0);
+            signal('done');
+          }, 0);
         }
       }
     }
@@ -241,13 +364,9 @@ html.dark #results .gcsc-branding-clickable { background: #fff; border-radius: 8
   // Each call answers true when the page takes it. A search answers false once Google's search failed here, and the app
   // loads the page again.
   window.stipsPlus = {
-    search: function (query) {
+    search: function (query, sort) {
       if (failed) return false;
-      run(String(query || ''));
-      return true;
-    },
-    look: function (name) {
-      setLook(name);
+      run(String(query || ''), cleanSort(String(sort || '')));
       return true;
     }
   };
@@ -258,7 +377,7 @@ html.dark #results .gcsc-branding-clickable { background: #fff; border-radius: 8
   script.onerror = fail;
   document.head.appendChild(script);
   // A connection that stalls never says it failed: after a while, it has.
-  setTimeout(function () { if (!element && !failed) fail(); }, 20000);
+  setTimeout(function () { if (!started && !failed) fail(); }, 20000);
 })();
 </script>
 </body>

@@ -150,10 +150,8 @@ import io.github.eyalshimshi.betterstips.ui.question.answerSwipeIcon
 import io.github.eyalshimshi.betterstips.ui.question.answerSwipeLabel
 import io.github.eyalshimshi.betterstips.ui.question.questionSwipeIcon
 import io.github.eyalshimshi.betterstips.ui.question.questionSwipeLabel
-import io.github.eyalshimshi.betterstips.ui.search.searchLookLabel
-import io.github.eyalshimshi.betterstips.ui.search.searchStartLabel
-import io.github.eyalshimshi.betterstips.util.SearchLook
-import io.github.eyalshimshi.betterstips.util.SearchStart
+import io.github.eyalshimshi.betterstips.ui.search.searchTabLabel
+import io.github.eyalshimshi.betterstips.util.SearchTab
 import io.github.eyalshimshi.betterstips.widget.requestPinChatsWidget
 import io.github.eyalshimshi.betterstips.widget.requestPinHotWidget
 import kotlinx.coroutines.CancellationException
@@ -675,6 +673,7 @@ private fun MotionGroup(settings: AppSettings) {
     val m = settings.customMotion
     val kinds: List<Triple<Int, Int, Pair<Boolean, (Motion) -> Motion>>> = listOf(
         Triple(R.string.motion_screens, R.string.motion_screens_summary, m.screens to { x: Motion -> x.copy(screens = !x.screens) }),
+        Triple(R.string.motion_search, R.string.motion_search_summary, m.search to { x: Motion -> x.copy(search = !x.search) }),
         Triple(R.string.motion_jumps, R.string.motion_jumps_summary, m.jumps to { x: Motion -> x.copy(jumps = !x.jumps) }),
         Triple(R.string.motion_scrolls, R.string.motion_scrolls_summary, m.scrolls to { x: Motion -> x.copy(scrolls = !x.scrolls) }),
         Triple(R.string.motion_glow, R.string.motion_glow_summary, m.glow to { x: Motion -> x.copy(glow = !x.glow) }),
@@ -720,23 +719,15 @@ private fun MotionGroup(settings: AppSettings) {
 @Composable
 private fun HomePage(settings: AppSettings) {
     val store = LocalAppContainer.current.settings
-    // Search is being tried out (#51, v0.26): how it starts and how its results look. One of each stays.
+    // Search (#51, v0.26): the tab its results open on.
     GroupLabel(stringResource(R.string.settings_search_group))
     SwipeChoiceRow(
-        title = stringResource(R.string.search_start),
-        options = SearchStart.entries.map { it to searchStartLabel(it) },
-        selected = settings.searchStart,
-        onSelect = { start -> store.update { it.copy(searchStart = start) } },
+        title = stringResource(R.string.settings_search_tab),
+        options = SearchTab.entries.map { it to searchTabLabel(it) },
+        selected = settings.searchTab,
+        onSelect = { tab -> store.update { it.copy(searchTab = tab) } },
         index = 0,
-        count = 2,
-    )
-    SwipeChoiceRow(
-        title = stringResource(R.string.search_look),
-        options = SearchLook.entries.map { it to searchLookLabel(it) },
-        selected = settings.searchLook,
-        onSelect = { look -> store.update { it.copy(searchLook = look) } },
-        index = 1,
-        count = 2,
+        count = 1,
     )
 
     GroupLabel(stringResource(R.string.settings_home_layout))

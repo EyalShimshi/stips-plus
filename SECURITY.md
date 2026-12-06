@@ -25,7 +25,7 @@ Stips+ is an independent Android app for [Stips](https://stips.co.il), not affil
 | Questions the feeds read, pictures | The app's cache folder | Public content; Android may clear it any time |
 | The network log | Memory only | Which call, its answer code and timing. Never parameters, cookies, tokens, passwords or what you wrote. Nothing leaves the phone unless you share it |
 | Crash reports | App-private storage | Only until you copy or report one; nothing is sent by itself |
-| Recent searches | App-private storage | The last 10 question searches, on this phone only: never in backups. *Clear* in search forgets them |
+| Recent searches | App-private storage | The last 10 question searches, on this phone only: never in backups. *Clear* in search forgets them, and a long press forgets one |
 
 ## Where else it connects
 
@@ -36,7 +36,7 @@ Only `stips.co.il` ever gets your session. Every other connection is made withou
 - `media.vocaroo.com` and `media1.vocaroo.com`, only when you press ▶ on a Vocaroo recording.
 - `api.github.com` and `raw.githubusercontent.com`, to check for a new version and for announcements.
 - `github.com`, only when you tap *Update*.
-- `cse.google.com` and Google's other addresses for it (its scripts, result pictures and ads), only when you search questions (since v0.26). The words you search go to Google, as on the site: Stips' own search box is a Google search engine for Stips (`009624935971197767024:h50bn5qyw4s`), and Stips+ uses that same engine. Its results show on a page of the app's own, in a WebView without third-party cookies. The page has no way into the app: Stips+ gives it the search and gets back only which result you tapped, then opens that itself ([SearchWebView.kt](app/src/main/java/io/github/eyalshimshi/betterstips/ui/search/SearchWebView.kt)).
+- `cse.google.com` and Google's other addresses for it (its scripts, result pictures and ads), only when you search questions (since v0.26). The words you search go to Google, as on the site: Stips' own search box is a Google search engine for Stips (`009624935971197767024:h50bn5qyw4s`), and Stips+ uses that same engine. Its results show on a page of the app's own, in a WebView without third-party cookies. The page has no way into the app: Stips+ gives it the search and its order and gets back only which result you tapped, then opens that itself ([SearchWebView.kt](app/src/main/java/io/github/eyalshimshi/betterstips/ui/search/SearchWebView.kt)).
 
 The [README's privacy section](README.md#privacy) lists when, and how much.
 

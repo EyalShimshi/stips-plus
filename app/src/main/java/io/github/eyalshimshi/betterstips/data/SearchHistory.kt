@@ -24,6 +24,14 @@ class SearchHistory(context: Context) {
         write(next)
     }
 
+    /** Forgets one search: a long press on it, then *Delete*. */
+    fun remove(entry: String) {
+        val next = StipsSearch.forget(_recent.value, entry)
+        if (next == _recent.value) return
+        _recent.value = next
+        if (next.isEmpty()) file.delete() else write(next)
+    }
+
     fun clear() {
         _recent.value = emptyList()
         file.delete()

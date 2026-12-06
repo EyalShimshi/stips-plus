@@ -4,8 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import io.github.eyalshimshi.betterstips.data.model.HotWindow
 import io.github.eyalshimshi.betterstips.util.PrivacyRules
-import io.github.eyalshimshi.betterstips.util.SearchLook
-import io.github.eyalshimshi.betterstips.util.SearchStart
+import io.github.eyalshimshi.betterstips.util.SearchTab
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -36,7 +35,8 @@ enum class MotionPreset { Full, Less, Off, Custom }
  * covers; [jumps]: scrolling to an answer or a message that a reply or a notification points at; [scrolls]: back to
  * the top (tapping the open tab, refreshing) and the thread's ↓/↑ button; [glow]: the light on what was jumped to;
  * [elements]: buttons appearing, graphs and gauges filling, new questions sliding in, the Live dot. [quick] makes
- * jumps, scrolls and the glow faster. Pure.
+ * jumps, scrolls and the glow faster. [search]: Home's search bar unfolding into the search screen, and back (v0.26),
+ * which "Less" keeps too. Pure.
  */
 data class Motion(
     val screens: Boolean = true,
@@ -45,21 +45,25 @@ data class Motion(
     val glow: Boolean = true,
     val elements: Boolean = true,
     val quick: Boolean = false,
+    val search: Boolean = true,
 ) {
     /** How long timed animations take, as a share of their usual time. */
     val pace: Float get() = if (quick) QUICK_PACE else 1f
 
-    fun toBits(): Int = listOf(screens, jumps, scrolls, glow, elements, quick)
-        .foldIndexed(0) { i, bits, on -> if (on) bits or (1 shl i) else bits }
+    fun toBits(): Int = listOf(screens, jumps, scrolls, glow, elements, quick, search)
+        .foldIndexed(SAVED_WITH_SEARCH) { i, bits, on -> if (on) bits or (1 shl i) else bits }
 
     companion object {
         const val QUICK_PACE = 0.55f
 
+        /** Marks bits saved since [search] was added (v0.26); older ones had no such bit, and get it on. */
+        private const val SAVED_WITH_SEARCH = 1 shl 7
+
         val FULL = Motion()
 
-        /** The owner's "less" (#18): no screen transitions; jumps, scrolls, the glow and moving elements stay, faster. */
+        /** The owner's "less" (#18): no screen transitions; jumps, scrolls, the glow, moving elements and search stay, faster. */
         val LESS = Motion(screens = false, quick = true)
-        val OFF = Motion(screens = false, jumps = false, scrolls = false, glow = false, elements = false)
+        val OFF = Motion(screens = false, jumps = false, scrolls = false, glow = false, elements = false, search = false)
 
         fun of(preset: MotionPreset, custom: Motion): Motion = when (preset) {
             MotionPreset.Full -> FULL
@@ -70,7 +74,7 @@ data class Motion(
 
         fun fromBits(bits: Int): Motion {
             fun on(i: Int) = bits and (1 shl i) != 0
-            return Motion(on(0), on(1), on(2), on(3), on(4), on(5))
+            return Motion(on(0), on(1), on(2), on(3), on(4), on(5), search = bits and SAVED_WITH_SEARCH == 0 || on(6))
         }
 
         /**
@@ -167,10 +171,8 @@ data class AppSettings(
     val chatLock: Boolean = false,
     /** Minutes away from the app before chats lock again: one of [PrivacyRules.LOCK_MINUTES]; 0 is at once. */
     val chatLockMinutes: Int = PrivacyRules.DEFAULT_LOCK_MINUTES,
-    /** How search starts on Home (#51): being tried out in v0.26, one of them stays. */
-    val searchStart: SearchStart = SearchStart.QuestionsFirst,
-    /** How question results look (#51): being tried out in v0.26 too. */
-    val searchLook: SearchLook = SearchLook.Rows,
+    /** The tab a search's results open on (#51, v0.26). */
+    val searchTab: SearchTab = SearchTab.Questions,
 ) {
     fun anonymousModeOn(now: Long = System.currentTimeMillis()): Boolean = anonymousUntil > now
 
@@ -273,8 +275,7 @@ class SettingsStore(context: Context) {
             .putBoolean("blockScreenshots", next.blockScreenshots)
             .putBoolean("chatLock", next.chatLock)
             .putInt("chatLockMinutes", next.chatLockMinutes)
-            .putString("searchStart", next.searchStart.name)
-            .putString("searchLook", next.searchLook.name)
+            .putString("searchTab", next.searchTab.name)
             .apply()
     }
 
@@ -327,8 +328,7 @@ class SettingsStore(context: Context) {
             chatLock = prefs.getBoolean("chatLock", defaults.chatLock),
             chatLockMinutes = prefs.getInt("chatLockMinutes", defaults.chatLockMinutes).takeIf { it in PrivacyRules.LOCK_MINUTES }
                 ?: defaults.chatLockMinutes,
-            searchStart = enumOr(prefs.getString("searchStart", null), defaults.searchStart),
-            searchLook = enumOr(prefs.getString("searchLook", null), defaults.searchLook),
+            searchTab = enumOr(prefs.getString("searchTab", null), defaults.searchTab),
         )
     }
 

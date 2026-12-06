@@ -48,9 +48,10 @@ class RulesV15Test {
 
     @Test
     fun motion_savedAsBitsAndFromTheOldSwitch() {
-        for (bits in 0 until 64) assertEquals(bits, Motion.fromBits(bits).toBits())
+        // Since v0.26 the bits carry a mark (bit 7) and the search animation (bit 6); see RulesV26Test for older ones.
+        for (bits in 0 until 128) assertEquals(bits or (1 shl 7), Motion.fromBits(bits or (1 shl 7)).toBits())
         assertEquals(Motion.LESS, Motion.fromBits(Motion.LESS.toBits()))
-        assertEquals(Motion.OFF, Motion.fromBits(0))
+        assertEquals(Motion.OFF, Motion.fromBits(Motion.OFF.toBits()))
         assertEquals(MotionPreset.Less, Motion.presetFrom("Less", legacyAnimations = false))
         assertEquals("v0.14 with animations on: the default, Less since v0.16", MotionPreset.Less, Motion.presetFrom(null, legacyAnimations = true))
         assertEquals("v0.14 with animations off", MotionPreset.Off, Motion.presetFrom(null, legacyAnimations = false))

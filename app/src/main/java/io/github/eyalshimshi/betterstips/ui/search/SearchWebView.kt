@@ -47,7 +47,7 @@ import io.github.eyalshimshi.betterstips.R
 import io.github.eyalshimshi.betterstips.ui.components.LocalAppContainer
 import io.github.eyalshimshi.betterstips.ui.components.MessageCard
 import io.github.eyalshimshi.betterstips.ui.components.appViewModel
-import io.github.eyalshimshi.betterstips.util.SearchLook
+import io.github.eyalshimshi.betterstips.ui.theme.LocalAppSettings
 import io.github.eyalshimshi.betterstips.util.StipsSearch
 import kotlinx.coroutines.delay
 import java.io.ByteArrayInputStream
@@ -59,7 +59,7 @@ import kotlin.math.roundToInt
  * finds the results as they were, scrolled where they were. On screen it sits in a frame of that screen's own, with the
  * activity as its context. Off screen it's in no frame, its context is the application's, and it holds nothing of the
  * screen's, so an old activity (after turning the phone, say) is never kept. Nothing reaches the page from the app but
- * its address and two calls (run a query, change the look), and nothing reaches the app from the page but its title,
+ * its address and one call (run a query in an order), and nothing reaches the app from the page but its title,
  * its answer to those calls, and the addresses it tries to open: each a tap on a result, which the app opens itself.
  */
 class SearchPage : ViewModel() {
@@ -67,11 +67,11 @@ class SearchPage : ViewModel() {
     @SuppressLint("StaticFieldLeak")
     private var webView: WebView? = null
 
-    // What the page shows now: its address, what it was built with, the query run in it and the look.
+    // What the page shows now: its address, what it was built with, the query run in it and Google's sort for it.
     private var shownUrl: String? = null
     private var shownKey: String? = null
     private var shownQuery: String? = null
-    private var shownLook: SearchLook? = null
+    private var shownSort: String? = null
 
     // Each load is numbered in its address (the page ignores it), so a load that a newer one replaced, ending late,
     // isn't taken for the newer one.
@@ -97,9 +97,9 @@ class SearchPage : ViewModel() {
      * [url]. Each screen gets a frame of its own, so one that leaves after the next one took the page can't take the
      * page with it.
      */
-    fun view(context: Context, url: String, key: String, query: String, look: SearchLook, zoom: Int, background: Int): FrameLayout {
+    fun view(context: Context, url: String, key: String, query: String, sort: String, zoom: Int, background: Int): FrameLayout {
         val frame = FrameLayout(context)
-        val page = webView ?: create(context, zoom, background)?.also { load(it, url, key, query, look) } ?: return frame
+        val page = webView ?: create(context, zoom, background)?.also { load(it, url, key, query, sort) } ?: return frame
         (page.context as? MutableContextWrapper)?.setBaseContext(context)
         (page.parent as? ViewGroup)?.removeView(page)
         frame.addView(page, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -138,35 +138,30 @@ class SearchPage : ViewModel() {
     }
 
     /**
-     * What the screen wants shown. A new query or look runs in the page as it is. Anything else that changed (the
-     * colors, the language, the safe filter, the text size) loads the page again, and so does a new search before the
-     * page has loaded or after it failed (offline, or Google's script didn't come): a page without Google's search can't
-     * run one. The page answers each call with whether it took it; when it doesn't, it's loaded again.
+     * What the screen wants shown. A new query or order runs in the page as it is. Anything else that changed (the
+     * colors, the language, the safe filter, the text size, pictures) loads the page again, and so does a new search
+     * before the page has loaded or after it failed (offline, or Google's script didn't come): a page without Google's
+     * search can't run one. The page answers the call with whether it took it; when it doesn't, it's loaded again.
      */
-    fun update(url: String, key: String, query: String, look: SearchLook, zoom: Int, background: Int) {
+    fun update(url: String, key: String, query: String, sort: String, zoom: Int, background: Int) {
         val page = webView ?: return
         if (key != shownKey) {
             page.settings.textZoom = zoom
             page.setBackgroundColor(background)
-            load(page, url, key, query, look)
+            load(page, url, key, query, sort)
             return
         }
-        if (query == shownQuery && look == shownLook) return
+        if (query == shownQuery && sort == shownSort) return
         if (!loaded || state == StipsSearch.PageState.Error) {
-            load(page, url, key, query, look)
+            load(page, url, key, query, sort)
             return
         }
         val asked = loads
-        val searched = query != shownQuery
-        val restyled = look != shownLook
         shownUrl = url
         shownQuery = query
-        shownLook = look
-        if (searched) {
-            state = StipsSearch.PageState.Loading
-            page.evaluateJavascript(StipsSearch.searchScript(query)) { taken -> takenOrReload(page, asked, taken) }
-        }
-        if (restyled) page.evaluateJavascript(StipsSearch.lookScript(look)) { taken -> takenOrReload(page, asked, taken) }
+        shownSort = sort
+        state = StipsSearch.PageState.Loading
+        page.evaluateJavascript(StipsSearch.searchScript(query, sort)) { taken -> takenOrReload(page, asked, taken) }
     }
 
     /** The page answers `true` to a call it took; for anything else it's loaded again, showing what it should now. */
@@ -187,14 +182,14 @@ class SearchPage : ViewModel() {
 
     /** The page again, for what it should show now. */
     private fun reload(page: WebView) {
-        load(page, shownUrl ?: return, shownKey ?: return, shownQuery ?: return, shownLook ?: return)
+        load(page, shownUrl ?: return, shownKey ?: return, shownQuery ?: return, shownSort ?: return)
     }
 
-    private fun load(page: WebView, url: String, key: String, query: String, look: SearchLook) {
+    private fun load(page: WebView, url: String, key: String, query: String, sort: String) {
         shownUrl = url
         shownKey = key
         shownQuery = query
-        shownLook = look
+        shownSort = sort
         loads += 1
         loaded = false
         state = StipsSearch.PageState.Loading
@@ -293,17 +288,24 @@ class SearchPage : ViewModel() {
 }
 
 /**
- * Question results for [query] (#51), drawn in the app's colors and [look], with Stips' safe filter as Google's
- * SafeSearch (D-21). A tap on a question opens it in the app; other links open as the app's links do.
+ * Question results for [query] (#51), ordered by Google as [sort] says ([StipsSearch.sortExpression]), drawn as the
+ * app's rows in its colors, with Stips' safe filter as Google's SafeSearch (D-21). A tap on a question opens it in the
+ * app; other links open as the app's links do.
  */
 @Composable
-fun QuestionResults(query: String, look: SearchLook, modifier: Modifier = Modifier) {
+fun QuestionResults(query: String, sort: String, modifier: Modifier = Modifier) {
     val page = appViewModel(key = "search-page") { SearchPage() }
     val uriHandler = LocalUriHandler.current
     val session by LocalAppContainer.current.session.session.collectAsStateWithLifecycle()
+    val images = LocalAppSettings.current.showImages
     val colors = MaterialTheme.colorScheme
     val english = LocalLayoutDirection.current == LayoutDirection.Ltr
-    val noResults = stringResource(R.string.search_no_results)
+    val words = StipsSearch.Words(
+        noResults = stringResource(R.string.search_no_results),
+        previous = stringResource(R.string.search_previous),
+        next = stringResource(R.string.search_next),
+        pageOf = stringResource(R.string.search_page_of, StipsSearch.PAGE_TOKEN, StipsSearch.PAGES_TOKEN),
+    )
     val zoom = (LocalDensity.current.fontScale * 100).roundToInt().coerceIn(80, 200)
     val palette = StipsSearch.Palette(
         background = colors.background.toArgb(),
@@ -313,18 +315,20 @@ fun QuestionResults(query: String, look: SearchLook, modifier: Modifier = Modifi
         onPrimary = colors.onPrimary.toArgb(),
         surface = colors.surfaceContainerHigh.toArgb(),
         outline = colors.outlineVariant.toArgb(),
+        secondaryContainer = colors.secondaryContainer.toArgb(),
+        onSecondaryContainer = colors.onSecondaryContainer.toArgb(),
         dark = colors.background.luminance() < 0.5f,
     )
     val safe = session.safeFilter
-    val url = StipsSearch.pageUrl(query, look, safe, english, palette, noResults)
-    // What the page is built with, apart from the query and the look: a change loads it again.
-    val pageKey = listOf(palette, safe, english, noResults, zoom).toString()
+    val url = StipsSearch.pageUrl(query, sort, safe, english, images, palette, words)
+    // What the page is built with, apart from the query and the order: a change loads it again.
+    val pageKey = listOf(palette, safe, english, images, words, zoom).toString()
     // Only while the results are on screen: the page outlives the activity (turning the phone), and this handler doesn't.
     DisposableEffect(page, uriHandler) {
         page.onOpen = { target -> uriHandler.openUri(target) }
         onDispose { page.onOpen = {} }
     }
-    LaunchedEffect(url, pageKey) { page.update(url, pageKey, query, look, zoom, palette.background) }
+    LaunchedEffect(url, pageKey) { page.update(url, pageKey, query, sort, zoom, palette.background) }
 
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
@@ -355,7 +359,7 @@ fun QuestionResults(query: String, look: SearchLook, modifier: Modifier = Modifi
         } else {
             key(page.generation) {
                 AndroidView(
-                    factory = { context -> page.view(context, url, pageKey, query, look, zoom, palette.background) },
+                    factory = { context -> page.view(context, url, pageKey, query, sort, zoom, palette.background) },
                     modifier = Modifier.fillMaxSize(),
                     onRelease = { frame -> page.detach(frame) },
                 )

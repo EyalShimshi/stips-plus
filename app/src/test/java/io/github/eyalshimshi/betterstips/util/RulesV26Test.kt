@@ -1,5 +1,6 @@
 package io.github.eyalshimshi.betterstips.util
 
+import io.github.eyalshimshi.betterstips.data.Motion
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -7,8 +8,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 import java.net.URLDecoder
+import java.time.LocalDate
 
-/** v0.26: searching questions with Stips' own search engine (#51, D-186), and the options being tried out (D-187). */
+/**
+ * v0.26: searching questions with Stips' own search engine (#51, D-186), its results drawn as the app's rows and
+ * ordered by Google (D-188), and the search bar unfolding into the search screen (D-189).
+ */
 class RulesV26Test {
     private fun repoFile(path: String): File = listOf(File("../$path"), File(path)).first { it.exists() }
 
@@ -74,15 +79,11 @@ class RulesV26Test {
     }
 
     @Test
-    fun onEnter_asEachStartSays() {
-        assertEquals(StipsSearch.EnterAction.Questions("כאב בטן"), StipsSearch.onEnter(" כאב  בטן ", SearchStart.QuestionsFirst))
-        assertEquals(StipsSearch.EnterAction.Topic("כאב בטן"), StipsSearch.onEnter(" כאב  בטן ", SearchStart.TopicFirst))
-        assertEquals(StipsSearch.EnterAction.Questions("כאב בטן"), StipsSearch.onEnter("כאב בטן", SearchStart.Screen))
-        SearchStart.entries.forEach { start ->
-            assertEquals("# is a topic, $start", StipsSearch.EnterAction.Topic("מתמטיקה"), StipsSearch.onEnter(" #מתמטיקה ", start))
-            assertEquals(StipsSearch.EnterAction.None, StipsSearch.onEnter("#", start))
-            assertEquals(StipsSearch.EnterAction.None, StipsSearch.onEnter("   ", start))
-        }
+    fun onEnter_hashOpensTheTopicAnythingElseFindsQuestions() {
+        assertEquals(StipsSearch.EnterAction.Questions("כאב בטן"), StipsSearch.onEnter(" כאב  בטן "))
+        assertEquals(StipsSearch.EnterAction.Topic("מתמטיקה"), StipsSearch.onEnter(" #מתמטיקה "))
+        assertEquals(StipsSearch.EnterAction.None, StipsSearch.onEnter("#"))
+        assertEquals(StipsSearch.EnterAction.None, StipsSearch.onEnter("   "))
     }
 
     @Test
@@ -97,6 +98,49 @@ class RulesV26Test {
         assertEquals(listOf("x"), StipsSearch.remember(listOf("x"), "  "))
     }
 
+    @Test
+    fun forget_deletesTheOneLongPressed() {
+        assertEquals(listOf("a", "c"), StipsSearch.forget(listOf("a", "B", "c"), "b"))
+        assertEquals(emptyList<String>(), StipsSearch.forget(listOf("a"), "a"))
+        assertEquals("nothing else goes", listOf("a"), StipsSearch.forget(listOf("a"), "ab"))
+    }
+
+    // --- How Google orders them ---
+
+    @Test
+    fun range_endsTodayAndCustomInOrder() {
+        val today = LocalDate.of(2026, 3, 1)
+        assertNull(StipsSearch.range(SearchTime.Any, today))
+        assertEquals("Google knows the day, not the hour", LocalDate.of(2026, 2, 28) to today, StipsSearch.range(SearchTime.Day, today))
+        assertEquals(LocalDate.of(2026, 2, 22) to today, StipsSearch.range(SearchTime.Week, today))
+        assertEquals(LocalDate.of(2026, 2, 1) to today, StipsSearch.range(SearchTime.Month, today))
+        assertEquals(LocalDate.of(2025, 3, 1) to today, StipsSearch.range(SearchTime.Year, today))
+        val may1 = LocalDate.of(2025, 5, 1)
+        val may12 = LocalDate.of(2025, 5, 12)
+        assertEquals("picked backwards", may1 to may12, StipsSearch.range(SearchTime.Custom, today, from = may12, to = may1))
+        assertEquals("never past today", may1 to today, StipsSearch.range(SearchTime.Custom, today, from = may1, to = LocalDate.of(2027, 1, 1)))
+        assertNull("until both days are picked", StipsSearch.range(SearchTime.Custom, today, from = may1))
+    }
+
+    @Test
+    fun sortExpression_asTheEngineTakesIt() {
+        // Each checked against Stips' engine (SPEC-04 §2.19): its sorting key is the question's date.
+        val days = LocalDate.of(2026, 5, 1) to LocalDate.of(2026, 5, 12)
+        val sorts = mapOf(
+            "" to StipsSearch.sortExpression(SearchOrder.Relevance, null),
+            "date:d" to StipsSearch.sortExpression(SearchOrder.Newest, null),
+            "date:a" to StipsSearch.sortExpression(SearchOrder.Oldest, null),
+            "date:r:20260501:20260512" to StipsSearch.sortExpression(SearchOrder.Relevance, days),
+            "date:r:20260501:20260512,date:d" to StipsSearch.sortExpression(SearchOrder.Newest, days),
+            "date:r:20260501:20260512,date:a" to StipsSearch.sortExpression(SearchOrder.Oldest, days),
+        )
+        sorts.forEach { (expected, made) -> assertEquals(expected, made) }
+        // The page drops a sort it doesn't recognize: every one the app makes has to pass.
+        val page = source("assets/search.html").readText()
+        val rule = Regex(Regex("""var SORT = /(.+)/;""").find(page)!!.groupValues[1])
+        sorts.values.forEach { assertTrue("the page takes \"$it\"", rule.matches(it)) }
+    }
+
     // --- The page ---
 
     @Test
@@ -109,28 +153,38 @@ class RulesV26Test {
             onPrimary = 0xFF003258.toInt(),
             surface = 0xFF272A2F.toInt(),
             outline = 0xFF42474E.toInt(),
+            secondaryContainer = 0xFF3B4858.toInt(),
+            onSecondaryContainer = 0xFFD7E3F7.toInt(),
             dark = true,
         )
-        val url = StipsSearch.pageUrl("כאב  בטן", SearchLook.Cards, safe = true, english = false, palette = palette, noResults = "לא נמצאו שאלות")
+        val words = StipsSearch.Words(noResults = "לא נמצאו שאלות", previous = "הקודם", next = "הבא", pageOf = "עמוד {page} מתוך {pages}")
+        val url = StipsSearch.pageUrl("כאב  בטן", "date:d", safe = true, english = false, images = true, palette = palette, words = words)
         assertTrue(url.startsWith(StipsSearch.PAGE_URL + "?"))
         assertFalse("spaces are %20, as the page reads them", url.contains("+"))
         val p = params(url)
         assertEquals("כאב בטן", p["q"])
         assertEquals("Stips' own engine", StipsSearch.ENGINE, p["cx"])
+        assertEquals("Google sorts", "date:d", p["sort"])
         assertEquals("Stips' safe filter is Google's SafeSearch", "1", p["safe"])
         assertEquals("iw", p["hl"])
         assertEquals("rtl", p["dir"])
-        assertEquals("cards", p["look"])
+        assertEquals("1", p["img"])
         assertEquals("1", p["dark"])
         assertEquals("101418", p["bg"])
         assertEquals("e0e2e8", p["fg"])
         assertEquals("003258", p["onprimary"])
+        assertEquals("3b4858", p["sc"])
+        assertEquals("d7e3f7", p["onsc"])
         assertEquals("לא נמצאו שאלות", p["none"])
-        val english = params(StipsSearch.pageUrl("a", SearchLook.Rows, safe = false, english = true, palette = palette.copy(dark = false), noResults = ""))
+        assertEquals("הקודם", p["prev"])
+        assertEquals("הבא", p["next"])
+        assertEquals("the page fills in the numbers", "עמוד {page} מתוך {pages}", p["pageof"])
+        val english = params(StipsSearch.pageUrl("a", "", safe = false, english = true, images = false, palette = palette.copy(dark = false), words = words))
+        assertEquals("", english["sort"])
         assertEquals("0", english["safe"])
         assertEquals("en", english["hl"])
         assertEquals("ltr", english["dir"])
-        assertEquals("rows", english["look"])
+        assertEquals("pictures off in Settings: monograms", "0", english["img"])
         assertEquals("0", english["dark"])
     }
 
@@ -138,8 +192,10 @@ class RulesV26Test {
     fun scripts_quoteTheQuery() {
         assertEquals("\"a\\\"b\\\\c\\nd\\u2028e\\u003c/script>\"", StipsSearch.jsString("a\"b\\c\nd\u2028e</script>"))
         assertEquals("\"\\u0001\"", StipsSearch.jsString("\u0001"))
-        assertEquals("window.stipsPlus && window.stipsPlus.search(\"כאב בטן\")", StipsSearch.searchScript(" כאב\nבטן "))
-        assertEquals("window.stipsPlus && window.stipsPlus.look(\"compact\")", StipsSearch.lookScript(SearchLook.Compact))
+        assertEquals(
+            "window.stipsPlus && window.stipsPlus.search(\"כאב בטן\",\"date:r:20260501:20260512,date:a\")",
+            StipsSearch.searchScript(" כאב\nבטן ", "date:r:20260501:20260512,date:a"),
+        )
     }
 
     @Test
@@ -159,8 +215,21 @@ class RulesV26Test {
         assertTrue(page.contains("safeSearch: params.get('safe') === '0' ? 'off' : 'active'"))
         assertTrue(page.contains("window.stipsPlus = {"))
         assertTrue("no \"Search on Google\" link", page.contains("#results .gcsc-more-maybe-branding-root { display: none !important; }"))
-        val looks = SearchLook.entries.map { it.code }
-        assertTrue("every look is drawn", looks.all { page.contains("html.look-$it") })
+        // Google's documented hooks: it sorts (sort_by), the app's chips stand for its own, and phones get the full results.
+        assertTrue(page.contains("sort_by: sort,"))
+        assertTrue(page.contains("enableOrderBy: false,"))
+        assertTrue(page.contains("mobileLayout: 'disabled',"))
+        assertTrue("results drawn as the app's rows", page.contains("ready: function (name, query, promos, found, div) {"))
+    }
+
+    // --- The search bar unfolding into the search screen ---
+
+    @Test
+    fun motion_searchUnfoldsInLessAndOldSavesGetIt() {
+        assertTrue("\"Less\" keeps it (the owner's call)", Motion.LESS.search)
+        assertFalse(Motion.OFF.search)
+        assertTrue("saved before it existed: on", Motion.fromBits(0b11111).search)
+        assertFalse("saved off since", Motion.fromBits(Motion.FULL.copy(search = false).toBits()).search)
     }
 
     @Test

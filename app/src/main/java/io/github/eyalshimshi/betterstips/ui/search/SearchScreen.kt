@@ -2,6 +2,8 @@ package io.github.eyalshimshi.betterstips.ui.search
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -25,12 +28,19 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Sort
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Tag
+import androidx.compose.material.icons.outlined.DateRange
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AssistChipDefaults
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DateRangePicker
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -39,12 +49,14 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.rememberDateRangePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -77,8 +89,9 @@ import io.github.eyalshimshi.betterstips.ui.components.LocalAppContainer
 import io.github.eyalshimshi.betterstips.ui.components.NameWithMark
 import io.github.eyalshimshi.betterstips.ui.components.appViewModel
 import io.github.eyalshimshi.betterstips.ui.theme.LocalAppSettings
-import io.github.eyalshimshi.betterstips.util.SearchLook
-import io.github.eyalshimshi.betterstips.util.SearchStart
+import io.github.eyalshimshi.betterstips.util.SearchOrder
+import io.github.eyalshimshi.betterstips.util.SearchTab
+import io.github.eyalshimshi.betterstips.util.SearchTime
 import io.github.eyalshimshi.betterstips.util.StipsSearch
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -89,6 +102,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
 
 /** Topics and people for a search (#51): Stips' topic suggestions and its people search, each query looked up once. */
 class SearchLookup(private val repository: StipsRepository) : ViewModel() {
@@ -151,24 +168,26 @@ class SearchLookup(private val repository: StipsRepository) : ViewModel() {
 }
 
 /**
- * What a search can be, as rows under what's typed (#51): its questions and its topic, in the order [start] gives them
- * ("#" first: the topic only), topics Stips suggests, and people. With nothing typed: the recent searches.
+ * What a search can be, as rows under what's typed (#51): its questions and its topic ("#" first: the topic only),
+ * topics Stips suggests, and people. With nothing typed: the recent searches; a long press on one offers to delete it.
  */
 @Composable
-fun SearchSuggestions(
+private fun SearchSuggestions(
     text: String,
-    start: SearchStart,
     found: SearchLookup.Found,
     recent: List<String>,
+    onSearch: (String) -> Unit,
     onQuestions: (String) -> Unit,
     onTopic: (String) -> Unit,
     onProfile: (Long) -> Unit,
+    onForget: (String) -> Unit,
     onClearRecent: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val trimmed = text.trim()
     val topicsOnly = trimmed.startsWith("#")
     val asked = StipsSearch.query(trimmed.removePrefix("#"))
+    var forgetting by rememberSaveable { mutableStateOf<String?>(null) }
     Column(modifier) {
         if (trimmed.isEmpty() && recent.isNotEmpty()) {
             Row(
@@ -180,9 +199,25 @@ fun SearchSuggestions(
                 GroupTitle(stringResource(R.string.search_recent), Modifier.weight(1f))
                 TextButton(onClick = onClearRecent) { Text(stringResource(R.string.action_clear)) }
             }
-            recent.forEach { past -> SuggestionRow(Icons.Outlined.History, past) { onQuestions(past) } }
+            recent.forEach { past -> SuggestionRow(Icons.Outlined.History, past, onLongClick = { forgetting = past }) { onSearch(past) } }
         }
-        if (asked.isNotEmpty()) TypedSuggestions(asked, topicsOnly, start, found, onQuestions, onTopic, onProfile)
+        if (asked.isNotEmpty()) TypedSuggestions(asked, topicsOnly, found, onQuestions, onTopic, onProfile)
+    }
+    forgetting?.let { entry ->
+        AlertDialog(
+            onDismissRequest = { forgetting = null },
+            title = { Text(stringResource(R.string.search_recent_delete)) },
+            text = { Text(entry) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        forgetting = null
+                        onForget(entry)
+                    },
+                ) { Text(stringResource(R.string.action_delete)) }
+            },
+            dismissButton = { TextButton(onClick = { forgetting = null }) { Text(stringResource(R.string.action_cancel)) } },
+        )
     }
 }
 
@@ -191,30 +226,16 @@ fun SearchSuggestions(
 private fun TypedSuggestions(
     asked: String,
     topicsOnly: Boolean,
-    start: SearchStart,
     found: SearchLookup.Found,
     onQuestions: (String) -> Unit,
     onTopic: (String) -> Unit,
     onProfile: (Long) -> Unit,
 ) {
     Column {
-        val questionsRow: @Composable () -> Unit = {
+        if (!topicsOnly) {
             SuggestionRow(Icons.Filled.Search, stringResource(R.string.search_questions_for, asked)) { onQuestions(asked) }
         }
-        val topicRow: @Composable () -> Unit = {
-            SuggestionRow(Icons.Filled.Tag, stringResource(R.string.topic_title, asked)) { onTopic(asked) }
-        }
-        when {
-            topicsOnly -> topicRow()
-            start == SearchStart.TopicFirst -> {
-                topicRow()
-                questionsRow()
-            }
-            else -> {
-                questionsRow()
-                topicRow()
-            }
-        }
+        SuggestionRow(Icons.Filled.Tag, stringResource(R.string.topic_title, asked)) { onTopic(asked) }
         val topics = found.topics.filterNot { it.equals(asked, ignoreCase = true) }.distinct().take(MAX_TOPICS)
         if (topics.isNotEmpty()) {
             LazyRow(
@@ -235,14 +256,14 @@ private fun TypedSuggestions(
 }
 
 /**
- * Search (#51, v0.26): questions, found by Stips' own search engine. With [tabs] it opens on recent searches and
- * suggestions as you type, then shows Questions | Topics | People for what's searched; without, it opens on
- * [initialQuery]'s questions. Editing the search shows the suggestions again; Back goes back to the results.
+ * Search (#51, v0.26), opened from Home's bar, which unfolds into it. It starts on recent searches, then suggestions as
+ * you type; a search shows its Questions, Topics and People, on the tab Settings → Home → Search picks. Questions come
+ * from Stips' own search engine, ordered and kept by date as the chips over them say (Google does both); each new
+ * search starts by relevance, any time. Editing the search shows the suggestions again; Back goes back to the results.
  */
 @Composable
 fun SearchScreen(
     initialQuery: String,
-    tabs: Boolean,
     onBack: () -> Unit,
     onOpenTopic: (String) -> Unit,
     onOpenProfile: (Long) -> Unit,
@@ -255,21 +276,36 @@ fun SearchScreen(
     val first = remember { StipsSearch.query(initialQuery) }
     var text by rememberSaveable { mutableStateOf(first) }
     var submitted by rememberSaveable { mutableStateOf(first) }
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var tab by rememberSaveable { mutableIntStateOf(settings.searchTab.ordinal) }
+    var order by rememberSaveable { mutableStateOf(SearchOrder.Relevance) }
+    var time by rememberSaveable { mutableStateOf(SearchTime.Any) }
+    // A custom range's days (epoch days), once picked.
+    var from by rememberSaveable { mutableStateOf<Long?>(null) }
+    var to by rememberSaveable { mutableStateOf<Long?>(null) }
+    var pickingRange by rememberSaveable { mutableStateOf(false) }
     var focusedOnce by rememberSaveable { mutableStateOf(false) }
     val editing = submitted.isEmpty() || text != submitted
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
     val focusRequester = remember { FocusRequester() }
     val fieldColor = MaterialTheme.colorScheme.surfaceContainerHigh
+    val range = remember(time, from, to) {
+        StipsSearch.range(time, LocalDate.now(), from?.let(LocalDate::ofEpochDay), to?.let(LocalDate::ofEpochDay))
+    }
+    val sort = remember(order, range) { StipsSearch.sortExpression(order, range) }
 
-    fun search(asked: String) {
+    // Every search starts by relevance, any time (the owner's call), on the tab Settings picks unless [opensOn] says.
+    fun search(asked: String, opensOn: SearchTab = settings.searchTab) {
         val clean = StipsSearch.query(asked)
         if (clean.isEmpty()) return
         container.searchHistory.add(clean)
         text = clean
         submitted = clean
-        tab = 0
+        tab = opensOn.ordinal
+        order = SearchOrder.Relevance
+        time = SearchTime.Any
+        from = null
+        to = null
         keyboard?.hide()
         focusManager.clearFocus()
     }
@@ -282,12 +318,9 @@ fun SearchScreen(
         onOpenProfile(id)
     }
 
-    // Topics and people: for what's typed, and for what's searched when its tabs show.
+    // Topics and people: for what's typed, and for what's searched, for its tabs.
     LaunchedEffect(text, editing) {
-        when {
-            editing -> lookup.lookUp(text, TYPING_MS)
-            tabs -> lookup.lookUp(submitted, 0L)
-        }
+        if (editing) lookup.lookUp(text, TYPING_MS) else lookup.lookUp(submitted, 0L)
     }
     BackHandler(enabled = submitted.isNotEmpty() && text != submitted) {
         text = submitted
@@ -301,7 +334,7 @@ fun SearchScreen(
                 Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .padding(start = 4.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                    .padding(start = 4.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 BackButton(onBack)
@@ -309,6 +342,7 @@ fun SearchScreen(
                     value = text,
                     onValueChange = { text = it },
                     modifier = Modifier
+                        .searchBarMorph()
                         .weight(1f)
                         .heightIn(min = 56.dp)
                         .focusRequester(focusRequester),
@@ -338,8 +372,8 @@ fun SearchScreen(
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(
                         onSearch = {
-                            // Here the Search key always looks for questions ("#topic" opens the topic).
-                            when (val action = StipsSearch.onEnter(text, SearchStart.Screen)) {
+                            // The Search key opens the tab Settings picks ("#topic" opens the topic).
+                            when (val action = StipsSearch.onEnter(text)) {
                                 is StipsSearch.EnterAction.Questions -> search(action.query)
                                 is StipsSearch.EnterAction.Topic -> openTopic(action.name)
                                 StipsSearch.EnterAction.None -> Unit
@@ -347,7 +381,6 @@ fun SearchScreen(
                         },
                     ),
                 )
-                LookMenu(look = settings.searchLook, onLook = { look -> container.settings.update { it.copy(searchLook = look) } })
                 // Opened to type in: the keyboard comes up, once. Here, where the field is, so it's in place by then.
                 LaunchedEffect(Unit) {
                     if (!focusedOnce && first.isEmpty()) {
@@ -362,20 +395,21 @@ fun SearchScreen(
             .fillMaxSize()
             .padding(padding)
             .consumeWindowInsets(padding)
-        when {
-            editing -> Column(
+        if (editing) {
+            Column(
                 body
                     .imePadding()
                     .verticalScroll(rememberScrollState()),
             ) {
                 SearchSuggestions(
                     text = text,
-                    start = settings.searchStart,
                     found = found,
                     recent = recent,
-                    onQuestions = ::search,
+                    onSearch = { search(it) },
+                    onQuestions = { search(it, SearchTab.Questions) },
                     onTopic = ::openTopic,
                     onProfile = ::openProfile,
+                    onForget = { container.searchHistory.remove(it) },
                     onClearRecent = { container.searchHistory.clear() },
                 )
                 if (text.isBlank() && recent.isEmpty()) {
@@ -387,25 +421,206 @@ fun SearchScreen(
                     )
                 }
             }
-            tabs -> Column(body) {
-                PrimaryTabRow(selectedTabIndex = tab) {
-                    listOf(R.string.search_questions, R.string.search_topics, R.string.search_people).forEachIndexed { index, label ->
-                        Tab(selected = tab == index, onClick = { tab = index }, text = { Text(stringResource(label)) })
+        } else {
+            Column(body) {
+                val shown = SearchTab.entries.getOrElse(tab) { SearchTab.Questions }
+                PrimaryTabRow(selectedTabIndex = shown.ordinal) {
+                    SearchTab.entries.forEach { entry ->
+                        Tab(
+                            selected = shown == entry,
+                            onClick = { tab = entry.ordinal },
+                            text = { Text(stringResource(searchTabLabel(entry))) },
+                        )
                     }
                 }
                 val content = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                when (tab) {
-                    0 -> QuestionResults(submitted, settings.searchLook, content)
-                    1 -> TopicResults(submitted, found, ::openTopic, content)
-                    else -> PeopleResults(submitted, found, ::openProfile, content)
+                when (shown) {
+                    SearchTab.Questions -> Column(content) {
+                        SortChips(
+                            order = order,
+                            time = time,
+                            range = range,
+                            onOrder = { order = it },
+                            onTime = { picked ->
+                                time = picked
+                                from = null
+                                to = null
+                            },
+                            onCustomRange = { pickingRange = true },
+                        )
+                        QuestionResults(
+                            submitted,
+                            sort,
+                            Modifier
+                                .weight(1f)
+                                .fillMaxWidth(),
+                        )
+                    }
+                    SearchTab.Topics -> TopicResults(submitted, found, ::openTopic, content)
+                    SearchTab.People -> PeopleResults(submitted, found, ::openProfile, content)
                 }
             }
-            else -> QuestionResults(submitted, settings.searchLook, body)
+        }
+    }
+    if (pickingRange) {
+        RangeDialog(
+            initial = range.takeIf { time == SearchTime.Custom },
+            onDismiss = { pickingRange = false },
+            onPick = { start, end ->
+                pickingRange = false
+                time = SearchTime.Custom
+                from = start.toEpochDay()
+                to = end.toEpochDay()
+            },
+        )
+    }
+}
+
+/**
+ * Over the question results (#51, v0.26): how Google orders them and which days it keeps, both done by Google on its
+ * side; nothing is sorted on the phone. As the answers' sort chip, a choice other than the usual fills its chip.
+ */
+@Composable
+private fun SortChips(
+    order: SearchOrder,
+    time: SearchTime,
+    range: Pair<LocalDate, LocalDate>?,
+    onOrder: (SearchOrder) -> Unit,
+    onTime: (SearchTime) -> Unit,
+    onCustomRange: () -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        MenuChip(
+            label = stringResource(searchOrderLabel(order)),
+            icon = Icons.AutoMirrored.Filled.Sort,
+            iconLabel = stringResource(R.string.search_sort),
+            changed = order != SearchOrder.Relevance,
+            options = SearchOrder.entries.map { it to stringResource(searchOrderLabel(it)) },
+            selected = order,
+            onSelect = onOrder,
+        )
+        MenuChip(
+            label = if (time == SearchTime.Custom && range != null) rangeText(range) else stringResource(searchTimeLabel(time)),
+            icon = Icons.Outlined.DateRange,
+            iconLabel = stringResource(R.string.search_time),
+            changed = time != SearchTime.Any,
+            options = SearchTime.entries.map { it to stringResource(searchTimeLabel(it)) },
+            selected = time,
+            // "Custom range…" opens the calendar, again to change the range.
+            onSelect = { picked -> if (picked == SearchTime.Custom) onCustomRange() else onTime(picked) },
+        )
+    }
+}
+
+/** A chip that opens its choices, with a check by the one picked; [changed] fills it. */
+@Composable
+private fun <T> MenuChip(
+    label: String,
+    icon: ImageVector,
+    iconLabel: String,
+    changed: Boolean,
+    options: List<Pair<T, String>>,
+    selected: T,
+    onSelect: (T) -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    val colors = MaterialTheme.colorScheme
+    Box {
+        AssistChip(
+            onClick = { open = true },
+            label = { Text(label, maxLines = 1) },
+            leadingIcon = {
+                Icon(icon, contentDescription = iconLabel, modifier = Modifier.size(AssistChipDefaults.IconSize))
+            },
+            trailingIcon = {
+                Icon(Icons.Filled.ArrowDropDown, contentDescription = null, modifier = Modifier.size(AssistChipDefaults.IconSize))
+            },
+            colors = if (changed) {
+                AssistChipDefaults.assistChipColors(
+                    containerColor = colors.secondaryContainer,
+                    labelColor = colors.onSecondaryContainer,
+                    leadingIconContentColor = colors.onSecondaryContainer,
+                    trailingIconContentColor = colors.onSecondaryContainer,
+                )
+            } else {
+                AssistChipDefaults.assistChipColors()
+            },
+        )
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            options.forEach { (option, text) ->
+                DropdownMenuItem(
+                    text = { Text(text) },
+                    onClick = {
+                        open = false
+                        onSelect(option)
+                    },
+                    trailingIcon = if (option == selected) ({ Icon(Icons.Filled.Check, contentDescription = null) }) else null,
+                )
+            }
         }
     }
 }
+
+/** "Custom range…" (#51, v0.26): the days whose questions to keep, up to today. One day picked is that day alone. */
+@Composable
+private fun RangeDialog(initial: Pair<LocalDate, LocalDate>?, onDismiss: () -> Unit, onPick: (LocalDate, LocalDate) -> Unit) {
+    val today = remember { LocalDate.now() }
+    val lastMillis = remember(today) { utcMillis(today) }
+    val state = rememberDateRangePickerState(
+        initialSelectedStartDateMillis = initial?.first?.let(::utcMillis),
+        initialSelectedEndDateMillis = initial?.second?.let(::utcMillis),
+        yearRange = FIRST_YEAR..today.year,
+        selectableDates = remember(lastMillis) {
+            object : SelectableDates {
+                override fun isSelectableDate(utcTimeMillis: Long): Boolean = utcTimeMillis <= lastMillis
+
+                override fun isSelectableYear(year: Int): Boolean = year <= today.year
+            }
+        },
+    )
+    val start = state.selectedStartDateMillis
+    DatePickerDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    if (start != null) {
+                        val first = utcDate(start)
+                        onPick(first, state.selectedEndDateMillis?.let(::utcDate) ?: first)
+                    }
+                },
+                enabled = start != null,
+            ) { Text(stringResource(R.string.action_ok)) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
+    ) {
+        DateRangePicker(state = state, modifier = Modifier.weight(1f))
+    }
+}
+
+/** A custom range on its chip: "6.5 – 12.5", with the years when it isn't all this year's. */
+@Composable
+private fun rangeText(range: Pair<LocalDate, LocalDate>): String {
+    val thisYear = LocalDate.now().year
+    val pattern = if (range.first.year == thisYear && range.second.year == thisYear) "d.M" else "d.M.yy"
+    val format = DateTimeFormatter.ofPattern(pattern)
+    val start = range.first.format(format)
+    return if (range.first == range.second) start else stringResource(R.string.search_time_range, start, range.second.format(format))
+}
+
+// The date pickers work in UTC midnights.
+private fun utcMillis(day: LocalDate): Long = day.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+
+private fun utcDate(millis: Long): LocalDate = Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate()
 
 /** The searched words as a topic, then the topics Stips suggests for them. */
 @Composable
@@ -438,30 +653,6 @@ private fun PeopleResults(asked: String, found: SearchLookup.Found, onProfile: (
     }
 }
 
-/** ⋮ on the results: how they look (#51, being tried out). */
-@Composable
-private fun LookMenu(look: SearchLook, onLook: (SearchLook) -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    Box {
-        IconButton(onClick = { open = true }) {
-            Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.more_actions))
-        }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            GroupTitle(stringResource(R.string.search_look), Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-            SearchLook.entries.forEach { option ->
-                DropdownMenuItem(
-                    text = { Text(stringResource(searchLookLabel(option))) },
-                    onClick = {
-                        open = false
-                        onLook(option)
-                    },
-                    trailingIcon = if (option == look) ({ Icon(Icons.Filled.Check, contentDescription = null) }) else null,
-                )
-            }
-        }
-    }
-}
-
 @Composable
 private fun GroupTitle(text: String, modifier: Modifier = Modifier) {
     Text(
@@ -472,12 +663,17 @@ private fun GroupTitle(text: String, modifier: Modifier = Modifier) {
     )
 }
 
+/** A row to tap; with [onLongClick] (a recent search), a long press too. */
 @Composable
-private fun SuggestionRow(icon: ImageVector, text: String, onClick: () -> Unit) {
+private fun SuggestionRow(icon: ImageVector, text: String, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClickLabel = if (onLongClick != null) stringResource(R.string.action_delete) else null,
+                onLongClick = onLongClick,
+            )
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -502,22 +698,35 @@ private fun PersonRow(person: Author, onClick: () -> Unit) {
     }
 }
 
-fun searchLookLabel(look: SearchLook): Int = when (look) {
-    SearchLook.Rows -> R.string.search_look_rows
-    SearchLook.Cards -> R.string.search_look_cards
-    SearchLook.Compact -> R.string.search_look_compact
+/** A search tab's name, on the tab and in Settings → Home → Search. */
+fun searchTabLabel(tab: SearchTab): Int = when (tab) {
+    SearchTab.Questions -> R.string.search_questions
+    SearchTab.Topics -> R.string.search_topics
+    SearchTab.People -> R.string.search_people
 }
 
-fun searchStartLabel(start: SearchStart): Int = when (start) {
-    SearchStart.QuestionsFirst -> R.string.search_start_questions
-    SearchStart.TopicFirst -> R.string.search_start_topic
-    SearchStart.Screen -> R.string.search_start_screen
+private fun searchOrderLabel(order: SearchOrder): Int = when (order) {
+    SearchOrder.Relevance -> R.string.search_order_relevance
+    SearchOrder.Newest -> R.string.sort_newest
+    SearchOrder.Oldest -> R.string.search_order_oldest
+}
+
+private fun searchTimeLabel(time: SearchTime): Int = when (time) {
+    SearchTime.Any -> R.string.search_time_any
+    SearchTime.Day -> R.string.search_time_day
+    SearchTime.Week -> R.string.search_time_week
+    SearchTime.Month -> R.string.search_time_month
+    SearchTime.Year -> R.string.search_time_year
+    SearchTime.Custom -> R.string.search_time_custom
 }
 
 /** How long typing pauses before topics and people are looked up, as Home's people search did. */
-const val TYPING_MS = 400L
+private const val TYPING_MS = 400L
 
 private const val MIN_LENGTH = 2
 private const val CACHE_SIZE = 30
 private const val MAX_TOPICS = 8
 private const val MAX_PEOPLE = 5
+
+/** The first year the custom range offers: Stips' oldest questions are from about then. */
+private const val FIRST_YEAR = 2010
