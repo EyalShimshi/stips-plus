@@ -55,7 +55,7 @@ Stips+ is a fast, native Android app for reading and answering questions on [sti
 | F-01 | Home feed: **New** and **Hot** | P0 | Shows 30 questions per page; scrolling near the end loads the next page; pull to refresh |
 | F-02 | Hot window | P0 | Now · Today · Week on Home; Week · Month inside a channel |
 | F-03 | Channel chips on Home | P0 | "All" + 6 channels with their colors; picking one filters the feed in place |
-| F-04 | Topic search and topic feeds | P1 | The search pill takes a word and opens that topic's questions; tapping a topic chip opens it too; `+` in topics works ("C++") |
+| F-04 | Topic search and topic feeds | P1 | The search pill takes a word and opens that topic's questions (since v0.26 as a row under it, and on the Search key with *topic first*, F-140); tapping a topic chip opens it too; `+` in topics works ("C++") |
 | F-05 | Question screen | P0 | Cover, title, body, topics, asker, time, channel; all answers with author, time, score, flower; tinted by the channel |
 | F-06 | Rich text basics | P1 | URLs are tappable; question and answer text can be selected and copied |
 | F-07 | Share and open on site | P0 | Share sends `https://stips.co.il/ask/<id>`; "Open on Stips" opens the browser |
@@ -191,6 +191,7 @@ Stips+ is a fast, native Android app for reading and answering questions on [sti
 | F-137 | Voice notes (v0.25) | P1 | Vocaroo links in questions, answers, chats and pen-pal posts play in the app in rows like WhatsApp's voice messages, loading only on ▶ |
 | F-138 | Shared feeds as cards and pages (v0.25) | P1 | A feed's link is a card in chats, and opens the feed itself with its questions and *Add to my feeds* |
 | F-139 | Trust you can check (v0.25) | P1 | SECURITY.md, a clearer disclaimer, every APK's provenance and its signing certificate, the thanks |
+| F-140 | Search questions (#51, v0.26) | P1 | Words find questions with Stips' own search engine, shown in the app's colors with their photos, by relevance or date; a tapped question opens in the app, and Back finds the results as they were. As you type: the questions, the topic, topics Stips suggests and people; the empty bar shows recent searches. Three ways to start and three looks, to try (D-187) |
 
 ## 7. Non-functional requirements
 

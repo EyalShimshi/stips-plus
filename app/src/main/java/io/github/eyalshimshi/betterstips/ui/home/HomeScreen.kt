@@ -1,15 +1,22 @@
 package io.github.eyalshimshi.betterstips.ui.home
 
-import io.github.eyalshimshi.betterstips.ui.components.Avatar
 import io.github.eyalshimshi.betterstips.ui.components.AnonymousModeDialog
 import io.github.eyalshimshi.betterstips.ui.components.AnonymousModeButton
-import io.github.eyalshimshi.betterstips.data.model.Author
+import io.github.eyalshimshi.betterstips.ui.search.SearchLookup
+import io.github.eyalshimshi.betterstips.ui.search.SearchSuggestions
+import io.github.eyalshimshi.betterstips.ui.search.TYPING_MS
+import io.github.eyalshimshi.betterstips.util.SearchStart
+import io.github.eyalshimshi.betterstips.util.StipsSearch
 import androidx.compose.runtime.remember
 import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.Surface
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -192,6 +199,8 @@ class HotStripViewModel(private val repository: StipsRepository) : ViewModel() {
 fun HomeScreen(
     onOpenQuestion: (Long) -> Unit,
     onOpenTopic: (String) -> Unit,
+    onSearchQuestions: (String) -> Unit,
+    onOpenSearch: () -> Unit,
     onOpenNotifications: () -> Unit,
     onOpenHot: () -> Unit,
     onAsk: (Int?) -> Unit,
@@ -356,7 +365,10 @@ fun HomeScreen(
     Scaffold(
         topBar = {
             SearchBarRow(
-                onSearch = onOpenTopic,
+                start = settings.searchStart,
+                onSearchQuestions = onSearchQuestions,
+                onOpenTopic = onOpenTopic,
+                onOpenSearch = onOpenSearch,
                 onOpenNotifications = onOpenNotifications,
                 onOpenProfile = onOpenProfile,
                 anonymousUntil = settings.anonymousUntil,
@@ -718,38 +730,55 @@ private fun NewHeader(
 }
 
 /**
- * The pill at the top of Home. Enter opens a topic (Stips has no full-text search, D-15); people whose nickname
- * matches show up below as you type (the site's `users/Search`). Then anonymous mode and the notifications bell.
+ * The pill at the top of Home, as Settings → Home → Search says (#51, v0.26): a search field with rows under it as you
+ * type (the questions Stips' search finds, the topic, topics Stips suggests, people) and recent searches while it's
+ * empty; or a button that opens the search screen. Then anonymous mode and the notifications bell.
  */
 @Composable
 private fun SearchBarRow(
-    onSearch: (String) -> Unit,
+    start: SearchStart,
+    onSearchQuestions: (String) -> Unit,
+    onOpenTopic: (String) -> Unit,
+    onOpenSearch: () -> Unit,
     onOpenNotifications: () -> Unit,
     onOpenProfile: (Long) -> Unit,
     anonymousUntil: Long,
     onAnonymousMode: () -> Unit,
 ) {
     var text by rememberSaveable { mutableStateOf("") }
+    var focused by remember { mutableStateOf(false) }
     val keyboard = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
     val container = MaterialTheme.colorScheme.surfaceContainerHigh
     val unread = LocalUnreadCounts.current.notifications
-    val repository = LocalAppContainer.current.repository
-    var people by remember { mutableStateOf<List<Author>>(emptyList()) }
-    LaunchedEffect(text) {
-        val query = text.trim()
-        if (query.length < 2 || query.startsWith("#")) {
-            people = emptyList()
-            return@LaunchedEffect
-        }
-        delay(400)
-        people = try {
-            repository.searchUsers(query).take(5)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            emptyList()
-        }
+    val app = LocalAppContainer.current
+    val typing = start != SearchStart.Screen
+    val lookup = appViewModel(key = "home-search") { SearchLookup(it.repository) }
+    val found by lookup.found.collectAsStateWithLifecycle()
+    // Recent searches show in the empty field once it's tapped; until then they aren't even read.
+    val recent = if (typing && focused) app.searchHistory.recent.collectAsStateWithLifecycle().value.take(HOME_RECENT) else emptyList()
+    LaunchedEffect(text, typing) { if (typing) lookup.lookUp(text, TYPING_MS) }
+
+    // Off to what was picked: the bar is empty again back on Home.
+    fun leave() {
+        text = ""
+        keyboard?.hide()
+        focusManager.clearFocus()
     }
+    fun searchQuestions(asked: String) {
+        app.searchHistory.add(asked)
+        leave()
+        onSearchQuestions(asked)
+    }
+    fun openTopic(name: String) {
+        leave()
+        onOpenTopic(name)
+    }
+    fun openProfile(id: Long) {
+        leave()
+        onOpenProfile(id)
+    }
+
     Column(
         Modifier
             .fillMaxWidth()
@@ -761,42 +790,66 @@ private fun SearchBarRow(
                 .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TextField(
-                value = text,
-                onValueChange = { text = it },
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 56.dp),
-                placeholder = { Text(stringResource(R.string.search_hint), maxLines = 1) },
-                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                trailingIcon = if (text.isNotEmpty()) {
-                    {
-                        IconButton(onClick = { text = "" }) {
-                            Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.action_clear))
-                        }
+            if (!typing) {
+                Surface(
+                    onClick = onOpenSearch,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 56.dp),
+                    shape = RoundedCornerShape(28.dp),
+                    color = container,
+                ) {
+                    Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Filled.Search, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.width(16.dp))
+                        Text(
+                            stringResource(R.string.search_hint),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
-                } else {
-                    null
-                },
-                singleLine = true,
-                shape = RoundedCornerShape(28.dp),
-                colors = TextFieldDefaults.colors(
-                    focusedContainerColor = container,
-                    unfocusedContainerColor = container,
-                    focusedIndicatorColor = Color.Transparent,
-                    unfocusedIndicatorColor = Color.Transparent,
-                ),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(
-                    onSearch = {
-                        val topic = text.trim().removePrefix("#").trim()
-                        if (topic.isNotEmpty()) {
-                            keyboard?.hide()
-                            onSearch(topic)
+                }
+            } else {
+                TextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 56.dp)
+                        .onFocusChanged { focused = it.isFocused },
+                    placeholder = { Text(stringResource(R.string.search_hint), maxLines = 1) },
+                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                    trailingIcon = if (text.isNotEmpty()) {
+                        {
+                            IconButton(onClick = { text = "" }) {
+                                Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.action_clear))
+                            }
                         }
+                    } else {
+                        null
                     },
-                ),
-            )
+                    singleLine = true,
+                    shape = RoundedCornerShape(28.dp),
+                    colors = TextFieldDefaults.colors(
+                        focusedContainerColor = container,
+                        unfocusedContainerColor = container,
+                        focusedIndicatorColor = Color.Transparent,
+                        unfocusedIndicatorColor = Color.Transparent,
+                    ),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(
+                        onSearch = {
+                            when (val action = StipsSearch.onEnter(text, start)) {
+                                is StipsSearch.EnterAction.Questions -> searchQuestions(action.query)
+                                is StipsSearch.EnterAction.Topic -> openTopic(action.name)
+                                StipsSearch.EnterAction.None -> Unit
+                            }
+                        },
+                    ),
+                )
+            }
             AnonymousModeButton(until = anonymousUntil, onClick = onAnonymousMode)
             IconButton(onClick = onOpenNotifications) {
                 BadgedBox(
@@ -808,7 +861,7 @@ private fun SearchBarRow(
                 }
             }
         }
-        if (people.isNotEmpty()) {
+        if (typing && (text.isNotBlank() || recent.isNotEmpty())) {
             Card(
                 shape = RoundedCornerShape(20.dp),
                 colors = CardDefaults.cardColors(containerColor = container),
@@ -816,31 +869,24 @@ private fun SearchBarRow(
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 4.dp),
             ) {
-                Text(
-                    stringResource(R.string.search_people),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp),
+                SearchSuggestions(
+                    text = text,
+                    start = start,
+                    found = found,
+                    recent = recent,
+                    onQuestions = ::searchQuestions,
+                    onTopic = ::openTopic,
+                    onProfile = ::openProfile,
+                    onClearRecent = { app.searchHistory.clear() },
+                    modifier = Modifier
+                        .heightIn(max = 420.dp)
+                        .verticalScroll(rememberScrollState())
+                        .padding(vertical = 4.dp),
                 )
-                people.forEach { person ->
-                    val userId = person.userId
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clickable(enabled = userId != null) {
-                                keyboard?.hide()
-                                if (userId != null) onOpenProfile(userId)
-                            }
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Avatar(person, 32.dp, clickable = false)
-                        Spacer(Modifier.width(12.dp))
-                        Text(person.nickname, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-                Spacer(Modifier.height(4.dp))
             }
         }
     }
 }
+
+/** How many recent searches Home's bar offers; the search screen shows them all. */
+private const val HOME_RECENT = 5

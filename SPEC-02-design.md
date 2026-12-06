@@ -64,7 +64,7 @@ flowchart TD
 
 ```
 ┌──────────────────────────────────────┐
-│ ( 🔍 Search a topic            ) 🔔² │  pill + notifications bell with badge
+│ ( 🔍 Search Stips              ) 🔔² │  pill + notifications bell with badge
 │ (All) (✨Unanswered) (● Music) (● Stu…│  channel chips, scroll; Unanswered (v0.22)
 │ Hot right now                See all │
 │ ┌────────────────┐ ┌───────────      │  5 cards, 280×196 dp, snap scroll
@@ -91,6 +91,7 @@ flowchart TD
 - **New or topics (v0.23, D-163):** under the hot cards, in every layout, a segmented *New \| Topics* switch heads the list: *New* is the list above (with the Live chip after it), *Topics* today's questions in sections as in the website-like layout. The layout picks which one Home opens on (*Hot, then topics (like the website)*, Hebrew exactly "חמות, ואז נושאים (כמו באתר)", opens on *Topics*); a switch keeps its side until the layout changes.
 - **Feeds on Home (v0.23, D-166):** with Settings → Feeds → *Show my feeds on Home*, your feeds follow *Unanswered* in the chip row, before the channels (plain filter chips with their emoji and name; the feeds icon when a feed has no emoji). Picked, Home is that feed's list, as with *Unanswered*: no hot shelf or switch, the feed's name over it (Live in feeds until v0.23; since v0.24 it opens from what's kept, as in the Feeds tab).
 - **Announcements (v0.23, D-157):** as the app opens, a new announcement is a dialog: a 📣 icon, its title (or "From Stips+"), its text (links tappable), *Got it*, and *Open* or its own button text when it has a link. Once each; not over the intro, the blocked-account screen or a team notice, nor when a link or notification opened the app.
+- **Search (v0.26, D-186, D-187):** the pill finds questions, topics and people: "Search Stips". How it starts is being tried out (5.12).
 
 ### 5.2 Question (compact hero)
 
@@ -382,6 +383,26 @@ Before v0.9, groups on one page (DESIGN-PHILOSOPHY §8): **Stips account** (sign
 - **The editor** (a full-screen dialog, *New feed* / *Edit feed*, ✕ and *Save*): since v0.24 a 56 dp round button on secondaryContainer before *Name* shows the emoji (or an add-reaction icon), and opens the **emoji picker** (D-170): a sheet titled "Choose an emoji" with *No emoji* when there is one, a scrollable row of tabs with Material's emoji icons (🕒 recent, smileys, people, nature, food, travel, activities, objects, symbols, flags) that follow the scrolling and jump to their group, and a grid of 48 dp cells with 28 sp emoji under each group's name, the current one on secondaryContainer; until v0.23 a row of emoji chips. *Name* (30 characters), *Tags (3 of 15)* as input chips with ✕, a field "Add a tag" with + and Stips' suggestions as chips under it, *Order* as segmented *New · Hot · Mixed* with a line about the one picked (and the week or month chips for *Hot*), *Only unanswered questions* (a switch), *Leave out (0 of 15)* with its own field. *Save* needs a name and a tag.
 - **Adding a tag from anywhere:** a long press on a question's #tag, or the tag page's ≡+ button, opens a sheet *Add #tag to a feed*: your feeds, each with a checkbox ticked when it has the tag (a tap adds or takes it out; a feed keeps at least one; "Full: 15 tags" when it can't take more), and *New feed with #tag* (the editor, with the tag in it).
 - **A shared feed (v0.25, D-183):** a feed's link (`www.shimshii.com/stips-plus/feed/…`), from anywhere in Stips+ or another app, opens the feed's own screen. It has ←, the feed's emoji and name, and ⤴ to share the link; then "8 tags · Only unanswered" in primary, its tags, and "Leaves out …". *Add to my feeds* comes next (filled, full width), or *In your feeds: open it* (outlined, with ✓) when one of yours has the same tags. The order's segmented buttons can be tried (with the week or month chips), and the feed's questions follow, as in the tab. Added, the Feeds tab opens on it; with the most feeds already, a message says so. In a chat, the link is a card (5.4). Until v0.24 it was a dialog, *Add the feed "name"?*. Without the app, the site's page shows the feed and links to the app.
+
+### 5.12 Search (v0.26, D-186, D-187)
+
+```
+┌──────────────────────────────────────┐
+│ ← ( כאב בטן                   ✕ )  ⋮ │  the search, editable · ⋮ how results look
+│  Questions │  Topics  │  People      │  only with "a search screen"
+│ About 15,300 results     Sort by ▾   │  Google's line and sort (relevance, date)
+│ ┌────┐ Stomach ache after eating…    │  rows: a 76 dp photo at the side,
+│ │ 📷 │ two or three lines of the     │  the title, the words around
+│ └────┘ question…                     │  the match
+│               …                      │
+│         ① 2 3 4 5 6 7 8 9 10         │  pages, the current one in primary
+│          Google's branding           │
+└──────────────────────────────────────┘
+```
+
+- **How it starts** (Settings → Home → *Search (trying out)*). *Questions first*, the default: Home's pill is a field, and as you type a card under it offers "Search questions for "…"", the topic "#…", topics Stips suggests as chips, and people (five at most). Tapped while empty, it shows your recent searches (five, with *Clear*). The keyboard's Search key looks for questions, and "#word" opens the topic. *Topic first*: the same card with the topic first, and the Search key opens the topic, as before 0.26. *A search screen*: Home's pill is a button that opens this screen with the keyboard up. It shows the recent searches (ten, *Clear*) or a line on what's found, the same rows as you type, and after Search, *Questions \| Topics \| People* for what was searched: the topic as typed and those Stips suggests, and people by nickname.
+- **Results** (in every way): Stips' own search engine (Google's, D-186) on a page of the app's own, in its background, text and accent colors, light or dark, Hebrew right to left or English. **Looks** (⋮ on the results, or Settings): *Rows* (the default: a 76 dp photo with 14 dp corners at the side, the title, up to three lines), *Cards* (surface cards with 20 dp corners, a 150 dp photo across the top with the title over it in white on a dark gradient, like Home's hot cards) or *Compact* (words only, two lines). A result without a photo is words in every look. The whole result is the tap target, and the question opens in the app; Back finds the results scrolled where they were. Google's result count, its sort (*Relevance* · *Date*), "Did you mean" and the pages stay, in the app's colors. "Search on Google" is hidden; Google's branding stays, and any ads it shows.
+- **Editing the search** shows the rows instead of the results; Back brings the results back. While loading, a thin bar on top (gone after 12 s, though results still come). If the page fails (Google's script doesn't load, or doesn't start within 20 s), an error card with *Retry*, and a new search loads the page again too; without Android System WebView, a card that says so.
 
 ### 5.8 Notifications
 

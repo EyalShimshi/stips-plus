@@ -26,6 +26,7 @@ import io.github.eyalshimshi.betterstips.data.PinnedChats
 import io.github.eyalshimshi.betterstips.data.ReadMarks
 import io.github.eyalshimshi.betterstips.data.ReplyTargets
 import io.github.eyalshimshi.betterstips.data.SavedStore
+import io.github.eyalshimshi.betterstips.data.SearchHistory
 import io.github.eyalshimshi.betterstips.data.SeenNotifications
 import io.github.eyalshimshi.betterstips.data.SessionStore
 import io.github.eyalshimshi.betterstips.data.SettingsStore
@@ -165,6 +166,9 @@ class AppContainer(private val app: Application) {
 
     /** Whether chats are open now, with the chats lock on (v0.25). In memory: each start of the app finds them locked. */
     val chatLock = ChatLock()
+
+    /** Recent question searches (#51), on this phone only; read when search first opens. */
+    val searchHistory: SearchHistory by lazy { SearchHistory(app) }
 
     val imageLoader: ImageLoader = ImageLoader.Builder(app)
         .okHttpClient(imageClient)

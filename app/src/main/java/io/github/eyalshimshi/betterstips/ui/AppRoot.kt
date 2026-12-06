@@ -135,6 +135,7 @@ import io.github.eyalshimshi.betterstips.ui.penpals.PenPalsScreen
 import io.github.eyalshimshi.betterstips.ui.profile.ProfileScreen
 import io.github.eyalshimshi.betterstips.ui.question.QuestionActionsHost
 import io.github.eyalshimshi.betterstips.ui.question.QuestionScreen
+import io.github.eyalshimshi.betterstips.ui.search.SearchScreen
 import io.github.eyalshimshi.betterstips.ui.settings.NetLogScreen
 import io.github.eyalshimshi.betterstips.ui.settings.SettingsPage
 import io.github.eyalshimshi.betterstips.ui.settings.SettingsScreen
@@ -195,6 +196,9 @@ object Routes {
     const val ASK = "ask?channel={channel}"
     const val SEND_TO = "send?text={text}"
 
+    /** Searching questions (#51): [search]'s query, and whether the Questions | Topics | People tabs show. */
+    const val SEARCH = "search?q={q}&tabs={tabs}"
+
     /** A feed someone shared, shown before it's added (v0.25): its link, as it came. */
     const val FEED_LINK = "feedlink?link={link}"
 
@@ -222,6 +226,15 @@ object Routes {
 
     /** Picking up to five chats for [text] (v0.19): shared from another app, or forwarded from a chat. */
     fun sendTo(text: String) = "send?text=" + Uri.encode(text)
+
+    /** The questions found for [query] (#51); with [tabs], the search screen with topics and people too. */
+    fun search(query: String, tabs: Boolean): String {
+        val params = buildList {
+            if (query.isNotEmpty()) add("q=" + Uri.encode(query))
+            if (tabs) add("tabs=1")
+        }
+        return if (params.isEmpty()) "search" else "search?" + params.joinToString("&")
+    }
 
     /** The tab the app opens on (#8). */
     fun tab(start: StartTab) = when (start) {
@@ -849,6 +862,8 @@ private fun AppNavHost(navController: NavHostController, modifier: Modifier, onN
             HomeScreen(
                 onOpenQuestion = ::openQuestion,
                 onOpenTopic = ::openTopic,
+                onSearchQuestions = { query -> navController.navigate(Routes.search(query, tabs = false)) },
+                onOpenSearch = { navController.navigate(Routes.search("", tabs = true)) { launchSingleTop = true } },
                 onOpenNotifications = { navController.navigate(Routes.NOTIFICATIONS) { launchSingleTop = true } },
                 onOpenHot = { navController.navigate(Routes.HOT) { launchSingleTop = true } },
                 onAsk = { channelId -> if (signedIn) navController.navigate(Routes.ask(channelId)) { launchSingleTop = true } else signIn() },
@@ -947,6 +962,27 @@ private fun AppNavHost(navController: NavHostController, modifier: Modifier, onN
         }
         composable(Routes.HOT) {
             HotScreen(onBack = ::back, onOpenQuestion = ::openQuestion)
+        }
+        composable(
+            Routes.SEARCH,
+            arguments = listOf(
+                navArgument("q") {
+                    type = NavType.StringType
+                    defaultValue = ""
+                },
+                navArgument("tabs") {
+                    type = NavType.IntType
+                    defaultValue = 0
+                },
+            ),
+        ) { entry ->
+            SearchScreen(
+                initialQuery = entry.arguments?.getString("q").orEmpty(),
+                tabs = entry.arguments?.getInt("tabs") == 1,
+                onBack = ::back,
+                onOpenTopic = ::openTopic,
+                onOpenProfile = ::openUser,
+            )
         }
         composable(Routes.TOPIC, arguments = listOf(navArgument("name") { type = NavType.StringType })) { entry ->
             TopicScreen(

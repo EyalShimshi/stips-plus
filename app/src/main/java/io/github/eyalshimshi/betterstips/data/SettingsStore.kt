@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.SharedPreferences
 import io.github.eyalshimshi.betterstips.data.model.HotWindow
 import io.github.eyalshimshi.betterstips.util.PrivacyRules
+import io.github.eyalshimshi.betterstips.util.SearchLook
+import io.github.eyalshimshi.betterstips.util.SearchStart
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -165,6 +167,10 @@ data class AppSettings(
     val chatLock: Boolean = false,
     /** Minutes away from the app before chats lock again: one of [PrivacyRules.LOCK_MINUTES]; 0 is at once. */
     val chatLockMinutes: Int = PrivacyRules.DEFAULT_LOCK_MINUTES,
+    /** How search starts on Home (#51): being tried out in v0.26, one of them stays. */
+    val searchStart: SearchStart = SearchStart.QuestionsFirst,
+    /** How question results look (#51): being tried out in v0.26 too. */
+    val searchLook: SearchLook = SearchLook.Rows,
 ) {
     fun anonymousModeOn(now: Long = System.currentTimeMillis()): Boolean = anonymousUntil > now
 
@@ -267,6 +273,8 @@ class SettingsStore(context: Context) {
             .putBoolean("blockScreenshots", next.blockScreenshots)
             .putBoolean("chatLock", next.chatLock)
             .putInt("chatLockMinutes", next.chatLockMinutes)
+            .putString("searchStart", next.searchStart.name)
+            .putString("searchLook", next.searchLook.name)
             .apply()
     }
 
@@ -319,6 +327,8 @@ class SettingsStore(context: Context) {
             chatLock = prefs.getBoolean("chatLock", defaults.chatLock),
             chatLockMinutes = prefs.getInt("chatLockMinutes", defaults.chatLockMinutes).takeIf { it in PrivacyRules.LOCK_MINUTES }
                 ?: defaults.chatLockMinutes,
+            searchStart = enumOr(prefs.getString("searchStart", null), defaults.searchStart),
+            searchLook = enumOr(prefs.getString("searchLook", null), defaults.searchLook),
         )
     }
 

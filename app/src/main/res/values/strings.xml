@@ -374,7 +374,7 @@
     <string name="time_short_minutes">%1$dm</string>
     <string name="time_short_hours">%1$dh</string>
     <string name="time_short_days">%1$dd</string>
-    <string name="search_hint">Search a topic or a person</string>
+    <string name="search_hint">Search Stips</string>
     <string name="search_people">People</string>
     <string name="tab_penpals">Pen pals</string>
 
@@ -1074,4 +1074,24 @@
         <item quantity="one">🔒 %d new message</item>
         <item quantity="other">🔒 %d new messages</item>
     </plurals>
+
+    <!-- v0.26: searching questions (#51) -->
+    <string name="search_questions_for">Search questions for \"%1$s\"</string>
+    <string name="search_questions">Questions</string>
+    <string name="search_topics">Topics</string>
+    <string name="search_recent">Recent searches</string>
+    <string name="search_tip">Find questions by their words, topics by name, and people by nickname.</string>
+    <string name="search_no_results">No questions found</string>
+    <string name="search_no_people">No one found</string>
+    <string name="search_error">Search didn\'t load. Check the connection and try again.</string>
+    <string name="search_unavailable">Search needs Android System WebView, which is missing or being updated on this phone.</string>
+    <string name="search_look">How results look</string>
+    <string name="search_look_rows">Rows, picture at the side</string>
+    <string name="search_look_cards">Cards, big picture on top</string>
+    <string name="search_look_compact">Compact, words only</string>
+    <string name="search_start">How search starts</string>
+    <string name="search_start_questions">On Home: the Search key finds questions</string>
+    <string name="search_start_topic">On Home: the Search key opens the topic</string>
+    <string name="search_start_screen">A search screen with tabs</string>
+    <string name="settings_search_group">Search (trying out)</string>
 </resources>

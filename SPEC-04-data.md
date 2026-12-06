@@ -10,7 +10,7 @@
 | Official app `com.stipsapp` | A Cordova wrapper around the same website (`window.plugins.socialsharing` in the web bundle) | Google Play | — | Not a data source. A reference for features and pain points |
 | `https://cdn.stips.co.il` | User-uploaded question photos and profile photos (JPEG) | Anonymous HTTPS | Stips and its users | **Use** for artwork and avatars |
 | `https://images.unsplash.com` | Stock cover photos that askers pick for their question | Anonymous HTTPS | Unsplash License: free to use; credit the photographer | **Use**, with the photographer's credit on the question screen |
-| HTML scraping, search engines | — | — | — | **Not needed.** The site is a single-page app; the API returns clean JSON |
+| HTML scraping, search engines | — | — | — | **Not needed** for reading: the site is a single-page app, and the API returns clean JSON. Searching questions is the exception (v0.26): the site's own search box is a Google engine for Stips, and Stips+ uses it as the site does (§2.19) |
 
 ## 2. API reference
 
@@ -58,7 +58,7 @@
 | Its answers | `objectlist` | `{"method":"ans.for_item","askid":19745077}` | `data`: all answers at once (no paging) |
 | Channels | `smartdata.get` | `{"namespace":"item","unit":"RemoteConfig"}` | `data.results.itemChannels.channels` |
 
-**Not available:** a list of unanswered questions: the site's lists are only `ask.new`, `ask.hot` and `ask.user_activity` (its `getSectionsConfig`). Stips+'s *Unanswered* (v0.22, #37) reads `ask.new` and keeps the questions whose `answer_count` is 0, looking up to 4 pages further in one load when a page holds none. A free-text search over questions. The web app's `search_query` parameter is ignored by `ask.new`/`ask.hot` (it's used only in an admin screen). Topics (tags) are the closest thing.
+**Not available:** a list of unanswered questions: the site's lists are only `ask.new`, `ask.hot` and `ask.user_activity` (its `getSectionsConfig`). Stips+'s *Unanswered* (v0.22, #37) reads `ask.new` and keeps the questions whose `answer_count` is 0, looking up to 4 pages further in one load when a page holds none. A free-text search over questions. The web app's `search_query` parameter is ignored by `ask.new`/`ask.hot` (it's used only in an admin screen). Topics (tags) are the closest thing in the API; since v0.26 Stips+ searches questions as the site's search box does, with its Google engine (§2.19).
 
 **Write and account calls (seen in the web bundle, not yet called; verify in the sign-in round):**
 
@@ -294,6 +294,16 @@ A CI probe read 24 busy questions (26–151 answers each, 1,203 answers) and the
 - **Links:** `https://voca.ro/<id>` (the short link; it serves Vocaroo's page itself, HTTP 200, no redirect) and `https://vocaroo.com/<id>`; older `vocaroo.com/i/<id>`, embedded `vocaroo.com/embed/<id>`. Ids are letters and digits, 10 to 12 long. The owner's example: question 19778371, whose whole text is `https://voca.ro/1lVEipfjSTbW`. Stips does nothing with them: they're plain text in questions (`text_content`), answers, chats and pen-pal posts.
 - **Where the MP3 is:** the page is a script app (`cdn.vocaroo.com/bundle….js`) whose settings name two servers, `https://media.vocaroo.com/mp3/` and `https://media1.vocaroo.com/mp3/`. Its script picks one by the id: 11 characters on `media`; 12 starting with "1", or 10, on `media1`; anything else on `media`. The file is the server and the id.
 - **What the server wants:** `media1.vocaroo.com` (BunnyCDN) answers **403** without a Referer, and **206** with `Referer: https://vocaroo.com/`, as the page's own player sends: `audio/mpeg`, byte ranges (so seeking works), 2.2 MB for the example. `media.vocaroo.com` served the same file without a Referer. A made-up id is 403 too.
+
+### 2.19 The site's search box (v0.26, measured 2026-12)
+
+- **What it is:** a Google Programmable Search element. The site's script loads `https://cse.google.com/cse.js?cx=009624935971197767024:h50bn5qyw4s` and draws `gcse-searchresults-only` under its own search field. It catches clicks on `a.gs-title, a.gs-image`, reads the result's `data-ctorig`, and opens `/ask/…` addresses inside the site. The official app shows the site, so it uses the same element in its WebView.
+- **What it finds:** "כאב בטן" gave about 15,300 results, 10 a page for 10 pages, most with a thumbnail (`encrypted-tbn*.gstatic.com`, 275×183 for a landscape photo), a date in the snippet, and a sort by relevance or date. Titles and snippets come from Google's index of `stips.co.il/ask/…` pages.
+- **Google itself:** `site:stips.co.il כאב בטן` (and `site:www.stips.co.il`) found **0** results on google.com from here, while `stips.co.il כאב בטן` and `inurl:stips.co.il כאב בטן` found many. So `site:` can't be relied on; the engine can.
+- **From another page:** the element works on any origin. It was tested from a local page, and in the app it runs on `appassets.androidplatform.net`. It renders results only (`google.search.cse.element.render`, `tag: 'searchresults-only'`), with `linkTarget: '_self'`, `safeSearch` (`active` or `off`), `enableHistory: false` and its own text for no results. `element.execute(q)` runs a new query without reloading, and the `searchCallbacks.web` `starting` and `rendered` hooks say when a search starts and when it's drawn (also for a page change and for no results, sometimes twice).
+- **A tap on a result** goes to `https://www.google.com/url?client=internal-element-cse&cx=…&q=<the result>&sa=U&ved=…&usg=…`, where `q` is the result's address escaped once more (`/ask/12450438/%25D7…`). Undoing it gives `https://stips.co.il/ask/12450438/%D7…`.
+- **Ads:** the element asks Google for ads (CSA). Off Stips' site the ad requests answered 403, so none showed in the test. Google's terms don't allow hiding the ones that come.
+- **Its markup** (Dec 2026), which the page's CSS restyles: `div.gsc-webResult.gsc-result > div.gs-webResult.gs-result` holds `.gsc-thumbnail` (`.gs-image-box > a.gs-image > img.gs-image`), `.gsc-thumbnail-inside` (`.gs-title > a.gs-title`), `.gsc-url-top` and `.gsc-table-result` (a second `.gs-title`, `.gs-snippet`, `.gsc-url-bottom`). Elsewhere: `.gsc-result-info`, `.gsc-orderby` and `.gsc-option-menu`, `.gsc-cursor-page` (`.gsc-cursor-current-page`), `.gs-no-results-result`, `.gs-spelling`, and the branding `.gcsc-branding` and `.gcsc-more-maybe-branding-root` ("Search on Google").
 
 ## 3. Data model (in the app)
 

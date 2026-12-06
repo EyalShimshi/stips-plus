@@ -394,7 +394,7 @@
     <string name="time_short_minutes">%1$d דק׳</string>
     <string name="time_short_hours">%1$d שע׳</string>
     <string name="time_short_days">%1$d ימ׳</string>
-    <string name="search_hint">חיפוש נושא או משתמש</string>
+    <string name="search_hint">חיפוש בסטיפס</string>
     <string name="search_people">משתמשים</string>
     <string name="tab_penpals">חברים לעט</string>
 
@@ -1120,4 +1120,24 @@
         <item quantity="many">🔒 %d הודעות חדשות</item>
         <item quantity="other">🔒 %d הודעות חדשות</item>
     </plurals>
+
+    <!-- v0.26: searching questions (#51) -->
+    <string name="search_questions_for">חיפוש \"%1$s\" בשאלות</string>
+    <string name="search_questions">שאלות</string>
+    <string name="search_topics">נושאים</string>
+    <string name="search_recent">חיפושים אחרונים</string>
+    <string name="search_tip">כאן מוצאים שאלות לפי המילים שבהן, נושאים לפי השם ומשתמשים לפי הכינוי.</string>
+    <string name="search_no_results">לא נמצאו שאלות</string>
+    <string name="search_no_people">לא נמצאו משתמשים</string>
+    <string name="search_error">החיפוש לא נטען. כדאי לבדוק את החיבור ולנסות שוב.</string>
+    <string name="search_unavailable">החיפוש צריך את Android System WebView, שחסר בטלפון הזה או מתעדכן עכשיו.</string>
+    <string name="search_look">איך התוצאות נראות</string>
+    <string name="search_look_rows">שורות, תמונה בצד</string>
+    <string name="search_look_cards">כרטיסים, תמונה גדולה למעלה</string>
+    <string name="search_look_compact">מצומצם, מילים בלבד</string>
+    <string name="search_start">איך מתחילים לחפש</string>
+    <string name="search_start_questions">בבית: מקש החיפוש מוצא שאלות</string>
+    <string name="search_start_topic">בבית: מקש החיפוש פותח את הנושא</string>
+    <string name="search_start_screen">מסך חיפוש עם לשוניות</string>
+    <string name="settings_search_group">חיפוש (בניסיון)</string>
 </resources>

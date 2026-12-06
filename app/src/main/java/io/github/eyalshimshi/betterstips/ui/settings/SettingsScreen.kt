@@ -150,6 +150,10 @@ import io.github.eyalshimshi.betterstips.ui.question.answerSwipeIcon
 import io.github.eyalshimshi.betterstips.ui.question.answerSwipeLabel
 import io.github.eyalshimshi.betterstips.ui.question.questionSwipeIcon
 import io.github.eyalshimshi.betterstips.ui.question.questionSwipeLabel
+import io.github.eyalshimshi.betterstips.ui.search.searchLookLabel
+import io.github.eyalshimshi.betterstips.ui.search.searchStartLabel
+import io.github.eyalshimshi.betterstips.util.SearchLook
+import io.github.eyalshimshi.betterstips.util.SearchStart
 import io.github.eyalshimshi.betterstips.widget.requestPinChatsWidget
 import io.github.eyalshimshi.betterstips.widget.requestPinHotWidget
 import kotlinx.coroutines.CancellationException
@@ -716,6 +720,25 @@ private fun MotionGroup(settings: AppSettings) {
 @Composable
 private fun HomePage(settings: AppSettings) {
     val store = LocalAppContainer.current.settings
+    // Search is being tried out (#51, v0.26): how it starts and how its results look. One of each stays.
+    GroupLabel(stringResource(R.string.settings_search_group))
+    SwipeChoiceRow(
+        title = stringResource(R.string.search_start),
+        options = SearchStart.entries.map { it to searchStartLabel(it) },
+        selected = settings.searchStart,
+        onSelect = { start -> store.update { it.copy(searchStart = start) } },
+        index = 0,
+        count = 2,
+    )
+    SwipeChoiceRow(
+        title = stringResource(R.string.search_look),
+        options = SearchLook.entries.map { it to searchLookLabel(it) },
+        selected = settings.searchLook,
+        onSelect = { look -> store.update { it.copy(searchLook = look) } },
+        index = 1,
+        count = 2,
+    )
+
     GroupLabel(stringResource(R.string.settings_home_layout))
     GroupBox(index = 0, count = 1) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -26,6 +26,7 @@
 | M3.19 v0.23 | #40: your feeds; #41: test builds, releases and announcements; #42: download counts; #43: picture links and the viewer's menu; #44: New or topics from any layout; #45: a question's link; #46: the profile photo; #38, #39, #47 | The owner tries changes before anyone else gets them, reaches every user when he must, and reads Stips by his own subjects |
 | M3.20 v0.24 | Feeds that open at once (a cache on the phone, smart refreshing, broken tags skipped), preloading with spare requests, any emoji, *Undo* after pins and updates, your pins on the card, links in pen-pal posts; Live in feeds removed; released to everyone as build 41 | A feed is as quick to open as Home, without asking Stips more |
 | M3.21 v0.25 | The privacy screen and the chats lock, the sealed token, the disclaimer, Fallen's thanks, SECURITY.md and checkable APKs (from Fallen's advice); Vocaroo voice notes; shared feeds as cards and as pages; an honest status line; released to everyone as build 44 | A skeptical reader can check how Stips+ treats the account and where an APK came from; voice questions play in the app |
+| M3.22 v0.26 | #51: searching questions by their words with Stips' own search engine, in the app; three ways to start and three looks, tried out in a test build | The owner finds a question by what it says, and picks one way and one look for everyone |
 | M4 Public | Only with Stips' written permission | Playbook §7 checklist, README in Hebrew and English |
 
 ## 2. Spikes
@@ -59,6 +60,8 @@ See SPEC-03 §11 (S-01…S-06). All need the owner's Stips account on the phone;
 | R-21 | The site looks unsafe: no certificate (D-147), or a company filter that blocks new, uncategorized sites | Low | Medium | GitHub's certificate with *Enforce HTTPS*; a category review at Broadcom for Symantec's filter |
 | R-22 | Vocaroo changes its servers or what they ask for (v0.25) | Medium | Low | The other server is tried; the row says it couldn't play, and ⋮ opens it on Vocaroo (D-184) |
 | R-23 | The chats lock keeps someone out of their chats (v0.25) | Low | Medium | It asks Android's own prompt, with the phone's PIN, pattern or password always offered; without a screen lock on the phone it can't be turned on, and chats open if the screen lock is removed (D-176) |
+| R-24 | Searching questions breaks: Stips drops or limits its Google engine, Google stops serving it off Stips' site, or Google changes the results' markup (v0.26) | Medium | Medium | The engine id is one constant (`StipsSearch.ENGINE`) and the page one asset; a failed load is an error card with *Retry*, and topics and people still work from the same bar. The page is restyled through Google's class names only, so a markup change looks plainer before it breaks (MAINTAINING.md "Search"). Stips' own site uses the same element, so a change shows there first |
+| R-25 | Search sends the words to Google, and Google's ads may show (v0.26) | High | Low | Said in SECURITY.md, the README and the release notes; only the words go (no cookies, no account); the ads are Google's for Stips' engine, as on the site, and hiding them would break Google's terms |
 
 ## 4. The permission request
 
