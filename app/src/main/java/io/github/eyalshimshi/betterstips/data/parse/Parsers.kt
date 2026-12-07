@@ -498,4 +498,19 @@ object Parsers {
             val user = author(profile, null, false)
             if (user.userId == null || user.nickname.isBlank()) null else user
         }?.distinctBy { it.userId }.orEmpty()
+
+    /**
+     * The site's contacts (#53): `objectlist {method: "contacts.most_active", no_pagination: true}`, everyone the
+     * account chatted with in about the last year (not itself, nor Stips' system account), as user objects whose
+     * `extra.item_profile` says who's online. One call, no pages (measured: 45 people for the owner).
+     */
+    fun contacts(data: JsonElement?): List<Author> = data.asArray()?.mapNotNull { element ->
+        val item = element.asObject() ?: return@mapNotNull null
+        val extra = item.obj("extra")
+        val d = item.obj("data")
+        val person = author(extra?.obj("item_profile"), d?.text("nickname"), false)
+        val userId = person.userId ?: d?.long("id") ?: return@mapNotNull null
+        if (person.nickname.isBlank()) return@mapNotNull null
+        person.copy(userId = userId, photoStamp = person.photoStamp ?: extra?.str("photostamp")?.takeIf { it.isNotBlank() })
+    }?.distinctBy { it.userId }.orEmpty()
 }

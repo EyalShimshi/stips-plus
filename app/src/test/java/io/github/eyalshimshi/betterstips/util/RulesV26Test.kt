@@ -1,6 +1,13 @@
 package io.github.eyalshimshi.betterstips.util
 
 import io.github.eyalshimshi.betterstips.data.Motion
+import io.github.eyalshimshi.betterstips.data.model.Author
+import io.github.eyalshimshi.betterstips.data.model.Conversation
+import io.github.eyalshimshi.betterstips.data.parse.Parsers
+import io.github.eyalshimshi.betterstips.ui.chats.ChatRules
+import io.github.eyalshimshi.betterstips.ui.components.TextTarget
+import io.github.eyalshimshi.betterstips.ui.components.targetsIn
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -8,11 +15,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 import java.net.URLDecoder
+import java.time.Instant
 import java.time.LocalDate
 
 /**
  * v0.26: searching questions with Stips' own search engine (#51, D-186), its results drawn as the app's rows and
- * ordered by Google (D-188), and the search bar unfolding into the search screen (D-189).
+ * ordered by Google (D-188), and the search bar unfolding into the search screen (D-189). Then (D-190 to D-193):
+ * imgbb pictures as uploaded (#54), voice notes right below their links, links on thanks walls (#52), and the online
+ * shelf from the site's contacts (#53).
  */
 class RulesV26Test {
     private fun repoFile(path: String): File = listOf(File("../$path"), File(path)).first { it.exists() }
@@ -250,5 +260,128 @@ class RulesV26Test {
         val security = repoFile("SECURITY.md").readText()
         assertTrue(security.contains("cse.google.com"))
         assertTrue(security.contains(StipsSearch.ENGINE))
+    }
+
+    // --- Pictures from imgbb as they were uploaded (#54) ---
+
+    @Test
+    fun imgbbPage_namesThePictureAsUploaded() {
+        val page = ImageLinks.classify("https://ibb.co/cX6C5D4n") as ImageLinks.Source.ImgbbPage
+        assertEquals("https://ibb.co/cX6C5D4n", page.pageUrl)
+        // The head of that page (Dec 2026): og:image is the upload (1440x3120); the viewer's own img is imgbb's medium
+        // copy (295x639), the one its oEmbed answer names.
+        val head = """
+            <meta property="og:image" content="https://i.ibb.co/5xrnDBbH/Screenshot-20261122-203444-Stips.png" />
+            <meta property="og:image:width" content="1440" />
+            <link rel="image_src" href="https://i.ibb.co/5xrnDBbH/Screenshot-20261122-203444-Stips.png">
+            <img src="https://i.ibb.co/6JH1hgjC/Screenshot-20261122-203444-Stips.png" alt="" width="1440" height="3120">
+        """.trimIndent()
+        assertEquals("https://i.ibb.co/5xrnDBbH/Screenshot-20261122-203444-Stips.png", ImageLinks.fromPage(head)?.imageUrl)
+        assertEquals(
+            "attributes either way round",
+            "https://i.ibb.co/a/b.jpg",
+            ImageLinks.fromPage("""<META content='https://i.ibb.co/a/b.jpg' property='og:image'>""")?.imageUrl,
+        )
+        assertEquals(
+            "its image_src when there's no og:image",
+            "https://i.ibb.co/a/c.png",
+            ImageLinks.fromPage("""<link rel="image_src" href="https://i.ibb.co/a/c.png">""")?.imageUrl,
+        )
+        assertNull("og:image:width isn't og:image", ImageLinks.fromPage("""<meta property="og:image:width" content="https://i.ibb.co/a/b.jpg">"""))
+        assertNull("only https", ImageLinks.fromPage("""<meta property="og:image" content="http://i.ibb.co/a/b.jpg">"""))
+        assertNull("only imgbb's files", ImageLinks.fromPage("""<meta property="og:image" content="https://evil.example/b.jpg">"""))
+        assertNull(ImageLinks.fromPage("<html><head></head></html>"))
+    }
+
+    // --- A voice note right below its link (the owner's ask, v0.26) ---
+
+    private fun shown(text: String): List<Pair<String, List<String>>> =
+        Vocaroo.pieces(text).map { text.substring(it.range) to it.recordings.map { recording -> recording.id } }
+
+    @Test
+    fun vocaroo_rowRightBelowItsLink() {
+        val a = "https://voca.ro/1lVEipfjSTbW"
+        val b = "https://voca.ro/1aaaaaaaaaaa"
+        assertEquals("the link stays, its row under it", listOf(a to listOf("1lVEipfjSTbW")), shown(a))
+        assertEquals(
+            listOf("תקשיבו:\n$a מה דעתכם?" to listOf("1lVEipfjSTbW"), "תודה!" to emptyList<String>()),
+            shown("תקשיבו:\n$a מה דעתכם?\n\nתודה!\n"),
+        )
+        assertEquals(
+            "two on one line: both rows under it",
+            listOf("$a $b" to listOf("1lVEipfjSTbW", "1aaaaaaaaaaa"), "ok" to emptyList<String>()),
+            shown("$a $b\nok"),
+        )
+        assertEquals("linked again: one row, at the first", listOf(a to listOf("1lVEipfjSTbW"), "שוב $a" to emptyList<String>()), shown("$a\nשוב $a"))
+        assertEquals("no recordings: the text as it is", listOf("שלום\nעולם" to emptyList<String>()), shown(" שלום\nעולם\n"))
+        val many = (1..4).map { "https://voca.ro/1aaaaaaaaa${it}b" }
+        val pieces = shown(many.joinToString("\n"))
+        assertEquals(Vocaroo.MAX_PER_TEXT, pieces.count { it.second.isNotEmpty() })
+        assertEquals("past the most rows, links stay links", many.last() to emptyList<String>(), pieces.last())
+    }
+
+    @Test
+    fun replyPointers_stayWithTheirPiece() {
+        val targets = listOf(TextTarget(10..12, 1L), TextTarget(2..4, 2L), TextTarget(18..25, 3L))
+        assertEquals(listOf(TextTarget(2..4, 1L)), targetsIn(targets, 8..20))
+    }
+
+    // --- The online shelf knows all your recent contacts (#53) ---
+
+    private val now: Instant = Instant.parse("2026-12-07T10:00:00Z")
+
+    private fun person(id: Long, online: Boolean = false) = Author("p$id", id, null, anonymous = false, online = online)
+
+    private fun chat(other: Author) = Conversation(other, "m", now, null, 0, false)
+
+    @Test
+    fun shelf_addsOnlineContactsBeyondTheLoadedChats() {
+        val chats = listOf(chat(person(1, online = true)), chat(person(2)), chat(person(9, online = true)))
+        val contacts = listOf(person(2, online = true), person(3, online = true), person(4), person(9, online = true))
+        val shelf = ChatRules.onlineShelf(chats, 9L, contacts, onlineAt = mapOf(1L to 1_000L, 2L to 1_000L, 9L to 1_000L), contactsAt = 2_000L)
+        assertEquals("the chats' people first, in their order; then the rest; never you", listOf(1L, 2L, 3L), shelf.map { it.userId })
+        assertTrue(shelf.all { it.online })
+        assertEquals("without contacts, as before", listOf(1L), ChatRules.onlineShelf(chats, 9L).map { it.userId })
+    }
+
+    @Test
+    fun shelf_theNewerWordSaysWhoIsOnline() {
+        // 1 and 2 came on page 1 again at 3 s (a new message), 4 and 5 on page 2 at 1 s, the contacts at 2 s.
+        val chats = listOf(chat(person(1, online = true)), chat(person(2)), chat(person(4, online = true)), chat(person(5)))
+        val contacts = listOf(person(1), person(2, online = true), person(4), person(5, online = true), person(3, online = true))
+        val onlineAt = mapOf(1L to 3_000L, 2L to 3_000L, 4L to 1_000L, 5L to 1_000L)
+        assertEquals(
+            "page 1 is newer than the contacts; page 2 isn't, whenever page 1 came",
+            listOf(1L, 5L, 3L),
+            ChatRules.onlineShelf(chats, 9L, contacts, onlineAt, contactsAt = 2_000L).map { it.userId },
+        )
+        assertEquals(
+            "contacts newer than every page",
+            listOf(2L, 5L, 3L),
+            ChatRules.onlineShelf(chats, 9L, contacts, onlineAt, contactsAt = 4_000L).map { it.userId },
+        )
+        assertEquals(
+            "page 1 again: its people read now, page 2's as before",
+            mapOf(1L to 3_000L, 2L to 3_000L, 4L to 1_000L),
+            ChatRules.onlineReadAt(mapOf(1L to 1_000L, 4L to 1_000L), listOf(chat(person(1)), chat(person(2))), 3_000L),
+        )
+    }
+
+    @Test
+    fun contacts_fromTheSitesList() {
+        // As contacts.most_active answers (Dec 2026, trimmed): user objects, with who's online in item_profile.
+        val raw = """[
+            {"objType":"user","data":{"id":11,"nickname":"Dana","points":80},"extra":{"item_profile":{"nickname":"Dana","anonflg":false,"userid":11,"photostamp":"123","online":true},"photostamp":"123"}},
+            {"objType":"user","data":{"id":12,"nickname":"Noa &amp; Co"},"extra":{"photostamp":"456"}},
+            {"objType":"user","data":{"id":11,"nickname":"Dana"},"extra":{"item_profile":{"nickname":"Dana","userid":11,"online":false}}},
+            {"objType":"user","data":{"id":13,"nickname":" "},"extra":{"item_profile":{"nickname":" ","userid":13,"online":true}}}
+        ]"""
+        val people = Parsers.contacts(Json.parseToJsonElement(raw))
+        assertEquals("each once, none without a name", listOf(11L, 12L), people.map { it.userId })
+        assertTrue(people[0].online)
+        assertEquals("123", people[0].photoStamp)
+        assertEquals("no item_profile: the user object's own id and name", "Noa & Co", people[1].nickname)
+        assertFalse(people[1].online)
+        assertEquals("456", people[1].photoStamp)
     }
 }

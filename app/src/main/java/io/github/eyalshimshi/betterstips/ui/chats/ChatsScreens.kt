@@ -139,8 +139,7 @@ import io.github.eyalshimshi.betterstips.data.model.Conversation
 import io.github.eyalshimshi.betterstips.ui.Routes
 import io.github.eyalshimshi.betterstips.ui.components.BackButton
 import io.github.eyalshimshi.betterstips.ui.components.ErrorCard
-import io.github.eyalshimshi.betterstips.ui.components.LinkifiedText
-import io.github.eyalshimshi.betterstips.ui.components.VoiceNoteRow
+import io.github.eyalshimshi.betterstips.ui.components.TextWithVoiceNotes
 import io.github.eyalshimshi.betterstips.ui.components.LocalAppContainer
 import io.github.eyalshimshi.betterstips.ui.components.LocalOpenProfile
 import io.github.eyalshimshi.betterstips.ui.components.LocalUnreadCounts
@@ -172,7 +171,6 @@ import io.github.eyalshimshi.betterstips.ui.components.glowOnce
 import io.github.eyalshimshi.betterstips.ui.theme.LocalAppSettings
 import io.github.eyalshimshi.betterstips.util.ReplyRefs
 import io.github.eyalshimshi.betterstips.util.ChatLinks
-import io.github.eyalshimshi.betterstips.util.Vocaroo
 import io.github.eyalshimshi.betterstips.util.SwipeSide
 import io.github.eyalshimshi.betterstips.util.TutorialRules
 import io.github.eyalshimshi.betterstips.data.Tutorials
@@ -239,6 +237,17 @@ fun ChatsScreen(onOpenConversation: (Long, String) -> Unit, onSignIn: () -> Unit
     // Coming back to the app on Chats brings the list up to date too, unless it was just read (v0.16).
     RefreshOnEnter(Routes.CHATS) {
         if (session.signedIn) vm.refreshIfStale()
+    }
+    // Who's online (#53): the shelf asks again every 30 s while Chats is on screen, unless Stips asked to slow down.
+    val shelfLifecycle = LocalLifecycleOwner.current
+    LaunchedEffect(vm, shelfLifecycle, session.signedIn) {
+        if (!session.signedIn) return@LaunchedEffect
+        shelfLifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                if (RateGuard.allowBackground()) vm.refreshContacts()
+                delay(ChatRules.CONTACTS_EVERY_MS)
+            }
+        }
     }
     val listState = rememberLazyListState()
     // Tapping Chats again scrolls back to the top (v0.12) and reloads the list (v0.13, #10).
@@ -376,7 +385,7 @@ fun ChatsScreen(onOpenConversation: (Long, String) -> Unit, onSignIn: () -> Unit
                 }
                 if (me != null) {
                     item(key = "shelf") {
-                        OnlineShelf(me, state.conversations, notesTip) { id, name ->
+                        OnlineShelf(me, state, notesTip) { id, name ->
                             if (id == myId) container.tutorials.done(Tutorials.Tip.NotesShelf)
                             onOpenConversation(id, name)
                         }
@@ -526,13 +535,16 @@ private fun PersonRow(person: Author, notes: Boolean, me: Author?, onClick: () -
 }
 
 /**
- * The shelf on top of Chats (#20), as on Instagram: notes to self first, then the people of recent chats who are
- * online now, the most recent first (at the right in Hebrew). It scrolls sideways when they don't fit.
+ * The shelf on top of Chats (#20), as on Instagram: notes to self first, then who's online now among the people of
+ * recent chats, the most recent first (at the right in Hebrew), and the rest of the account's contacts who are (#53).
+ * It scrolls sideways when they don't fit.
  */
 @Composable
-private fun OnlineShelf(me: Author, conversations: List<Conversation>, tip: TipState, onOpen: (Long, String) -> Unit) {
+private fun OnlineShelf(me: Author, state: ChatsUiState, tip: TipState, onOpen: (Long, String) -> Unit) {
     val myId = me.userId ?: return
-    val online = remember(conversations, myId) { ChatRules.onlineShelf(conversations, myId) }
+    val online = remember(state.conversations, state.contacts, state.onlineAt, state.contactsAt, myId) {
+        ChatRules.onlineShelf(state.conversations, myId, state.contacts, state.onlineAt, state.contactsAt)
+    }
     Column {
         LazyRow(
             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
@@ -1480,22 +1492,15 @@ private fun Bubble(
                         )
                     }
                     shown.target?.let { ChatLinkCard(it, content, openMenu) }
-                    // Vocaroo recordings play in the bubble (v0.25); a message of only their links is just the rows.
-                    val recordings = remember(shown.body) { Vocaroo.find(shown.body) }
-                    val onlyRecordings = remember(shown.body) { Vocaroo.onlyRecordings(shown.body) }
-                    if ((shown.body.isNotBlank() || shown.target == null) && !onlyRecordings) {
-                        LinkifiedText(
+                    // A Vocaroo recording plays in the bubble, right below the line with its link (v0.26).
+                    if (shown.body.isNotBlank() || shown.target == null) {
+                        TextWithVoiceNotes(
                             shown.body,
                             style = MaterialTheme.typography.bodyLarge.copy(color = content),
                             selectable = false,
                             targets = bodyTargets,
                             onTarget = onJump,
-                        )
-                    }
-                    recordings.forEach { recording ->
-                        VoiceNoteRow(
-                            recording,
-                            Modifier.width(232.dp),
+                            rowModifier = Modifier.width(232.dp),
                             tint = content,
                             textColor = content.copy(alpha = 0.7f),
                             menu = false,

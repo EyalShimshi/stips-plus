@@ -745,7 +745,6 @@
     <string name="bio_promo_keep">הביו שלך נשאר בדיוק כמו שהוא; השורה רק נוספת מתחתיו. אפשר להסיר אותה מתי שרוצים דרך \"עריכת הביו\".</string>
     <string name="bio_promo_too_long">עם השורה הזאת הביו יהיה באורך %1$d תווים, וסטיפס מרשה עד %2$d. כדאי לקצר אותו קצת קודם.</string>
     <string name="bio_promo_add">להוסיף לביו</string>
-    <string name="image_show">הצגת התמונה</string>
     <string name="image_open_browser">פתיחה בדפדפן</string>
     <string name="image_unavailable">לא הצלחנו לטעון את התמונה. אולי היא נמחקה, או שהאתר לא זמין כרגע.</string>
     <string name="export_thread">ייצוא השרשור</string>

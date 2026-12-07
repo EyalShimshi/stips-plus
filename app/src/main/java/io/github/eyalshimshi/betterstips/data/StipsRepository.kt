@@ -536,6 +536,22 @@ class StipsRepository(
         return list
     }
 
+    /**
+     * Everyone the signed-in account chatted with in about the last year, and who of them is online (#53): the site's
+     * contacts list, one call (about 4 KB with gzip) instead of every page of chats.
+     */
+    suspend fun contacts(): List<Author> = withSession {
+        Parsers.contacts(
+            api.call(
+                "objectlist",
+                buildJsonObject {
+                    put("method", "contacts.most_active")
+                    put("no_pagination", true)
+                },
+            ),
+        )
+    }
+
     /** A page of the thread, oldest first. The first page also says whether you blocked this person (`userBlocked`). */
     suspend fun thread(userId: Long, beforeId: Long?): ChatThread {
         val params = buildJsonObject {

@@ -709,7 +709,6 @@
     <string name="bio_promo_keep">Your bio stays exactly as it is; the line only goes below it. You can remove it any time with \"Edit bio\".</string>
     <string name="bio_promo_too_long">With this line your bio would be %1$d characters, and Stips allows %2$d. Shorten it a little first.</string>
     <string name="bio_promo_add">Add to my bio</string>
-    <string name="image_show">Show image</string>
     <string name="image_open_browser">Open in browser</string>
     <string name="image_unavailable">This picture couldn\'t be loaded. It may have been deleted, or the site may be down.</string>
     <string name="export_thread">Export thread</string>

@@ -143,6 +143,7 @@ import io.github.eyalshimshi.betterstips.ui.components.MessageCard
 import io.github.eyalshimshi.betterstips.ui.components.ExpertFields
 import io.github.eyalshimshi.betterstips.ui.components.ExpertLine
 import io.github.eyalshimshi.betterstips.ui.components.LinkifiedText
+import io.github.eyalshimshi.betterstips.ui.components.TextWithVoiceNotes
 import io.github.eyalshimshi.betterstips.ui.components.LocalAppContainer
 import io.github.eyalshimshi.betterstips.ui.components.ScrollToTopOnReselect
 import io.github.eyalshimshi.betterstips.ui.Routes
@@ -988,7 +989,10 @@ private fun FloweredAnswerCard(answer: Answer, onClick: () -> Unit) {
     }
 }
 
-/** One message on a thanks wall, as a speech bubble from its author. */
+/**
+ * One message on a thanks wall, as a speech bubble from its author. Its links open as everywhere (#52): Stips links in
+ * the app, picture links in the viewer, the rest in the browser; a Vocaroo recording plays right below its link.
+ */
 @Composable
 private fun ThanksRow(message: ThanksMessage, onDelete: (() -> Unit)?) {
     Row(
@@ -1017,7 +1021,7 @@ private fun ThanksRow(message: ThanksMessage, onDelete: (() -> Unit)?) {
                 shape = RoundedCornerShape(topStart = 4.dp, topEnd = 20.dp, bottomEnd = 20.dp, bottomStart = 20.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
             ) {
-                Text(
+                TextWithVoiceNotes(
                     message.text,
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),

@@ -55,17 +55,11 @@ class RulesV25Test {
     }
 
     @Test
-    fun vocaroo_rowsUnderTheText() {
+    fun vocaroo_eachRecordingOnceAndItsClock() {
         val text = "תקשיבו: https://voca.ro/1lVEipfjSTbW וגם https://vocaroo.com/1lVEipfjSTbW, https://voca.ro/1aaaaaaaaaaa"
         assertEquals("each recording once", listOf("1lVEipfjSTbW", "1aaaaaaaaaaa"), Vocaroo.find(text).map { it.id })
-        assertFalse(Vocaroo.onlyRecordings(text))
-        assertTrue("only links: the rows stand for the text", Vocaroo.onlyRecordings(" https://voca.ro/1lVEipfjSTbW\nhttps://voca.ro/1aaaaaaaaaaa "))
-        assertFalse(Vocaroo.onlyRecordings("no links here"))
-        assertFalse("other links aren't recordings", Vocaroo.onlyRecordings("https://stips.co.il/ask/1"))
         val many = (1..5).joinToString(" ") { "https://voca.ro/1aaaaaaaaa${it}b" }
         assertEquals(Vocaroo.MAX_PER_TEXT, Vocaroo.find(many).size)
-        assertFalse("more recordings than rows: the text stays, so none goes missing", Vocaroo.onlyRecordings(many))
-        assertTrue("one recording linked again is still one row", Vocaroo.onlyRecordings("https://voca.ro/1lVEipfjSTbW ".repeat(4)))
         assertEquals("0:00", Vocaroo.clock(0))
         assertEquals("1:05", Vocaroo.clock(65_000))
         assertEquals("1:02:03", Vocaroo.clock(3_723_000))

@@ -39,7 +39,6 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import io.github.eyalshimshi.betterstips.R
 import io.github.eyalshimshi.betterstips.util.ImageLinks
 import io.github.eyalshimshi.betterstips.util.Links
@@ -67,11 +67,16 @@ private const val MAX_ZOOM = 5f
 private const val DOUBLE_TAP_ZOOM = 2.5f
 
 /**
+ * The longest side the full picture is decoded at (#54): its own size up to this, so zooming in shows its detail,
+ * not the screen-sized copy magnified. Coil never enlarges a smaller picture; a bigger one is scaled to fit.
+ */
+private const val FULL_DECODE_PX = 4096
+
+/**
  * A photo, full screen on black: pinch or double-tap to zoom, drag to look around (#4). [previewUrl] (already in
  * the cache) shows at once while [fullUrl] loads on top of it. A picture from a link (#15) has no [fullUrl] while
  * its page is read, is [unavailable] when it can't be, and can be opened in the browser instead. The ⋮ menu (#43)
  * copies or shares the picture itself, shares [link] (the picture's address by default), and opens the browser.
- * [onLoadFailed] hears when the picture couldn't be loaded.
  */
 @Composable
 fun ImageViewerDialog(
@@ -82,7 +87,6 @@ fun ImageViewerDialog(
     onOpenInBrowser: (() -> Unit)? = null,
     unavailable: Boolean = false,
     link: String? = fullUrl,
-    onLoadFailed: (() -> Unit)? = null,
 ) {
     Dialog(
         onDismissRequest = onDismiss,
@@ -92,10 +96,6 @@ fun ImageViewerDialog(
         val haptics = LocalHapticFeedback.current
         var loaded by remember(fullUrl) { mutableStateOf(false) }
         var failed by remember(fullUrl) { mutableStateOf(false) }
-        val currentOnLoadFailed by rememberUpdatedState(onLoadFailed)
-        LaunchedEffect(unavailable, failed) {
-            if (unavailable || failed) currentOnLoadFailed?.invoke()
-        }
         BoxWithConstraints(
             Modifier
                 .fillMaxSize()
@@ -158,8 +158,10 @@ fun ImageViewerDialog(
                     )
                 }
                 if (fullUrl != null) {
+                    val context = LocalContext.current
+                    val request = remember(fullUrl, context) { ImageRequest.Builder(context).data(fullUrl).size(FULL_DECODE_PX).build() }
                     AsyncImage(
-                        model = fullUrl,
+                        model = request,
                         contentDescription = caption,
                         imageLoader = loader,
                         contentScale = ContentScale.Fit,
@@ -234,9 +236,8 @@ fun ImageViewerDialog(
 
 /**
  * The picture behind an image link (#15), in the viewer above: an imgbb page is read first (only now, on the tap),
- * then the picture loads under a spinner. imgbb's small version is a square crop, so it isn't shown first: it would
- * stick out around a wide picture. "Open in browser" keeps the old way one tap away; a picture that can't be shown
- * turns its attached link back into a link (#43).
+ * then the picture loads under a spinner, as it was uploaded (#54). "Open in browser" keeps the old way one tap away,
+ * and is offered when the picture can't be shown.
  */
 @Composable
 fun ImageLinkViewer(source: ImageLinks.Source, onDismiss: () -> Unit) {
@@ -256,7 +257,6 @@ fun ImageLinkViewer(source: ImageLinks.Source, onDismiss: () -> Unit) {
         onOpenInBrowser = { openInBrowser(context, source.link) },
         unavailable = unavailable,
         link = source.link,
-        onLoadFailed = { container.imageLinks.markFailed(source.link) },
     )
 }
 

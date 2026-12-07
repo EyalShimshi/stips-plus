@@ -19,7 +19,13 @@ object ImageLinks {
         data class Direct(override val link: String, val imageUrl: String) : Source
 
         data class ImgbbPage(override val link: String, val id: String) : Source {
-            /** imgbb's oEmbed answer for the page: a few hundred bytes of JSON with the picture's address. */
+            /** The page itself, whose `og:image` is the picture as it was uploaded (#54). */
+            val pageUrl: String get() = "https://ibb.co/$id"
+
+            /**
+             * imgbb's oEmbed answer for the page: a few hundred bytes of JSON. Its `url` is imgbb's medium copy (295 px
+             * wide for a 1440 px screenshot, measured), so it's only for when the page can't be read.
+             */
             val oembedUrl: String get() = "https://ibb.co/$id/oembed.json"
         }
     }
@@ -29,6 +35,9 @@ object ImageLinks {
 
     /** The most of imgbb's oEmbed answer worth reading (it is under 1 KB). */
     const val MAX_OEMBED_BYTES = 16 * 1024
+
+    /** The most of an imgbb page read: its head names the picture within the first 3 KB of about 22 (Dec 2026). */
+    const val MAX_PAGE_BYTES = 64 * 1024
 
     private const val MAX_LINK = 2048
     private val DIRECT_HOSTS = setOf("i.ibb.co", "i.imgur.com", "i.postimg.cc")
@@ -74,6 +83,23 @@ object ImageLinks {
         } ?: return null
         val url = root.string("url")?.takeIf(::isImgbbFile) ?: return null
         return Picture(url, root.string("thumbnail_url")?.takeIf(::isImgbbFile))
+    }
+
+    private val ogImageTag = Regex("""<meta\s[^>]*property\s*=\s*["']og:image["'][^>]*>""", RegexOption.IGNORE_CASE)
+    private val imageSrcTag = Regex("""<link\s[^>]*rel\s*=\s*["']image_src["'][^>]*>""", RegexOption.IGNORE_CASE)
+    private val contentAttribute = Regex("""\bcontent\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+    private val hrefAttribute = Regex("""\bhref\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+
+    /**
+     * The picture as it was uploaded, from an imgbb page (#54): its `og:image`, or else its `image_src` link, the same
+     * file as its Download button. Only an https image file on i.ibb.co is taken.
+     */
+    fun fromPage(html: String): Picture? {
+        val head = html.take(MAX_PAGE_BYTES)
+        val found = ogImageTag.find(head)?.let { contentAttribute.find(it.value)?.groupValues?.get(1) }
+            ?: imageSrcTag.find(head)?.let { hrefAttribute.find(it.value)?.groupValues?.get(1) }
+        val url = found?.replace("&amp;", "&")?.trim()?.takeIf(::isImgbbFile) ?: return null
+        return Picture(url, null)
     }
 
     /** An https image file on imgbb's image host. */

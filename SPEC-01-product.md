@@ -79,7 +79,7 @@ Stips+ is a fast, native Android app for reading and answering questions on [sti
 | F-25 | Get updates | P1 | A bell on the question turns updates on or off; answering turns them on unless the composer's "Get updates" chip is off |
 | F-26 | Answer links, editing, detaching | P1 | The composer can attach one link (a dialog, like the site); your answers have Edit (while Stips allows it) and Detach from my account (with confirmation) |
 | F-27 | Profiles | P0 | Tapping a name or photo opens that user's profile: photo, questions · answers · flowers, bio, badges, age, account age, the credibility gauge, Answers/Questions/Flowers graphs for 26 weeks, answers that got a flower, the thanks wall. Signed in, the Profile tab is your own profile |
-| F-28 | Thanks wall | P1 | Paged messages with the writer's photo and name; on your own wall each message has Delete (with confirmation) |
+| F-28 | Thanks wall | P1 | Paged messages with the writer's photo and name; on your own wall each message has Delete (with confirmation). Since v0.26 their links open and voice notes play (#52, D-190) |
 | F-29 | Profile photo and bio | P1 | On your profile: a camera button picks a photo (system picker), which is straightened, cropped square and uploaded; "Edit bio" saves the text on Stips |
 | F-30 | Account settings | P1 | Safe mode (saved on the account), Profile photo and bio, and links to the site's account details, password, contact, rules, about and account deletion; Sign out |
 | F-31 | Motion | P1 | Screens slide over each other (the old one drifts back); tabs fade through; predictive back follows the finger; everything respects the Animations switch |
@@ -127,7 +127,7 @@ Stips+ is a fast, native Android app for reading and answering questions on [sti
 | F-73 | Bio links and "I use Stips+" (#12, v0.14) | P2 | Links in bios open; your profile offers to add a line with the app's Google Play link below your bio |
 | F-74 | Special accounts (#12, v0.14) | P2 | Stips' creator has a badge by his name on his profile, questions and answers; the list is in the code |
 | F-75 | Settings rethought and an intro (#12, v0.14) | P1 | Settings in three groups with summaries and pictures; a first-run intro to choose the look, Home and replies, then sign in; shown again from About |
-| F-76 | Pictures from links (#15, v0.14) | P1 | imgbb links and image files open in the app's zoomable viewer; attached ones get *Show image* |
+| F-76 | Pictures from links (#15, v0.14) | P1 | imgbb links and image files open in the app's zoomable viewer, as they were uploaded (#54, v0.26); attached ones show as links too (D-191) |
 | F-77 | Export a thread (#16, v0.14) | P2 | ⋮ → *Export thread*: Markdown or JSON, copied or shared |
 | F-78 | Notifications in categories (#13, v0.15) | P1 | The bell's list: category chips, a summary of what's new, Stips' team's notices pinned until opened, sections by day, long-press *Mark as read* and *Stop updates*; optional titles and photos; one phone channel per category |
 | F-79 | Animation presets (#18, v0.15) | P1 | Full (with short transitions), Less (no screen transitions, the rest faster), None, or each kind chosen |
@@ -138,7 +138,7 @@ Stips+ is a fast, native Android app for reading and answering questions on [sti
 | F-84 | Pen pals Live and tabs that refresh (v0.16) | P1 | New posts come in by themselves; Home, Pen pals and Chats refresh when entered and when the app comes back |
 | F-85 | Stips+ badge (v0.16) | P2 | Profiles whose bio says they use Stips+ show a badge |
 | F-86 | Search on the DM page (#20, v0.17) | P1 | Find a chat by name, or anyone on Stips; a tap opens the chat |
-| F-87 | Who's online, on the DM page (#20, v0.17) | P1 | A sideways shelf: notes to self, then the people of recent chats who are online, the most recent first |
+| F-87 | Who's online, on the DM page (#20, v0.17) | P1 | A sideways shelf: notes to self, then the people of recent chats who are online, the most recent first; since v0.26 also the rest of the account's contacts from the last year who are (#53, D-193) |
 | F-88 | Notes to self (#20, v0.17) | P1 | The chat with yourself, shown as notes: no report or block, no person's card, never notified |
 | F-89 | Stips' system account (#21, v0.17) | P2 | "מערכת סטיפס" gets Stips' blue check |
 | F-90 | Emoji codes in chats (#22, v0.17) | P2 | `:name:` codes from older apps show as emoji, as on the site |
@@ -174,7 +174,7 @@ Stips+ is a fast, native Android app for reading and answering questions on [sti
 | F-120 | Test builds and releases (#41, v0.23) | P1 | Every change is a test build first, offered only to apps that ask for test builds; the owner releases one to everyone by hand |
 | F-121 | Announcements (#41, v0.23) | P1 | The owner can tell every Stips+ from 0.23 something: a pop-up once, and the latest in Settings → About |
 | F-122 | Download counts (#42, v0.23) | P2 | Stips+'s creator sees how often it was downloaded |
-| F-123 | Pictures from links (#43, v0.23) | P1 | A picture link is just *Show image*; the viewer copies and shares the picture, shares its link, opens the browser |
+| F-123 | Pictures from links (#43, v0.23) | P1 | The viewer copies and shares the picture, shares its link, opens the browser (an attached picture link was just *Show image* until v0.26, D-191) |
 | F-124 | New or topics, from any layout (#44, v0.23) | P1 | A *New \| Topics* switch under the hot questions; *Profile photo and bio* in Settings opens your profile |
 | F-125 | Share a question's link (#45, v0.23) | P2 | Sharing a question sends its link only |
 | F-126 | Change your profile photo (#46, v0.23) | P1 | Pick a photo, place it in a circle, save; the app checks that Stips kept it |
@@ -188,7 +188,7 @@ Stips+ is a fast, native Android app for reading and answering questions on [sti
 | F-134 | The privacy screen (v0.25) | P1 | Settings → Privacy and safety: hide Stips+ in recent apps, and block screenshots and screen recordings |
 | F-135 | The chats lock (v0.25) | P1 | The Chats tab, every chat and sending to chats open with the fingerprint, face or screen lock, and lock again after the time chosen away; the chats widget hides the messages meanwhile |
 | F-136 | The token sealed (v0.25) | P1 | The sign-in token is kept encrypted with a key Android's keystore keeps |
-| F-137 | Voice notes (v0.25) | P1 | Vocaroo links in questions, answers, chats and pen-pal posts play in the app in rows like WhatsApp's voice messages, loading only on ▶ |
+| F-137 | Voice notes (v0.25) | P1 | Vocaroo links in questions, answers, chats and pen-pal posts play in the app in rows like WhatsApp's voice messages, loading only on ▶; since v0.26 each row is right below its link, and thanks walls have them too (D-192) |
 | F-138 | Shared feeds as cards and pages (v0.25) | P1 | A feed's link is a card in chats, and opens the feed itself with its questions and *Add to my feeds* |
 | F-139 | Trust you can check (v0.25) | P1 | SECURITY.md, a clearer disclaimer, every APK's provenance and its signing certificate, the thanks |
 | F-140 | Search questions (#51, v0.26) | P1 | Home's bar opens the search screen, unfolding from it (D-189). Words find questions with Stips' own search engine, drawn as the app's rows with their photos (D-188); Google orders them by relevance, newest or oldest, and keeps a time span or a custom range; a tapped question opens in the app, and Back finds the results as they were. As you type: the questions, the topic, topics Stips suggests and people; the empty screen shows recent searches (a long press deletes one). Results open on the tab Settings picks: Questions, Topics or People (D-187) |

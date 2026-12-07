@@ -1,8 +1,8 @@
 package io.github.eyalshimshi.betterstips.util
 
 /**
- * Vocaroo voice recordings (v0.25): links like `https://voca.ro/1lVEipfjSTbW` play in the app, in a voice-note row under
- * the text that has them. Nothing is read until ▶: then the MP3 streams from Vocaroo's media server, the one its own
+ * Vocaroo voice recordings (v0.25): links like `https://voca.ro/1lVEipfjSTbW` play in the app, in a voice-note row right
+ * below the link (v0.26). Nothing is read until ▶: then the MP3 streams from Vocaroo's media server, the one its own
  * page uses for that id, with its Referer, since the server answers nothing else (SPEC-04 §2.13). Pure.
  */
 object Vocaroo {
@@ -33,19 +33,53 @@ object Vocaroo {
     }
 
     /** The recordings linked in [text], each once, in their order, at most [MAX_PER_TEXT]. */
-    fun find(text: String): List<Recording> =
-        Links.find(text).mapNotNull { recording(text.substring(it)) }.distinctBy { it.id }.take(MAX_PER_TEXT)
+    fun find(text: String): List<Recording> = linked(text).map { it.second }
+
+    /** A stretch of a text (its [range] in the text, maybe empty) and the recordings whose rows come right after it. */
+    data class Piece(val range: IntRange, val recordings: List<Recording>)
 
     /**
-     * Whether [text] is nothing but recording links: then its rows stand for it, as a voice note does. Not when it has
-     * more recordings than rows ([MAX_PER_TEXT]), so none of its links goes missing.
+     * [text] cut so each recording's row comes right below the line with its link (v0.26, the owner's ask: "so it's
+     * clear it's about that link"), the link itself staying in the text: the pieces in order, each ending with a line
+     * that links recordings, then the rest. A recording linked twice gets its row at the first link; past
+     * [MAX_PER_TEXT], links stay links. Spaces and line breaks at a cut are left out; a text without recordings is one
+     * piece.
      */
-    fun onlyRecordings(text: String): Boolean {
-        val found = Links.find(text).mapNotNull { range -> recording(text.substring(range))?.let { range to it.id } }
-        if (found.isEmpty() || found.distinctBy { it.second }.size > MAX_PER_TEXT) return false
-        var rest = text
-        found.map { it.first }.sortedByDescending { it.first }.forEach { rest = rest.removeRange(it) }
-        return rest.isBlank()
+    fun pieces(text: String): List<Piece> {
+        val linked = linked(text)
+        if (linked.isEmpty()) return listOf(Piece(trimmed(text, 0, text.length), emptyList()))
+        val pieces = mutableListOf<Piece>()
+        var start = 0
+        var next = 0
+        while (next < linked.size) {
+            val newline = text.indexOf('\n', linked[next].first.last + 1)
+            val lineEnd = if (newline < 0) text.length else newline
+            val rows = mutableListOf<Recording>()
+            while (next < linked.size && linked[next].first.first < lineEnd) {
+                rows += linked[next].second
+                next++
+            }
+            pieces += Piece(trimmed(text, start, lineEnd), rows)
+            start = lineEnd
+        }
+        val rest = trimmed(text, start, text.length)
+        if (!rest.isEmpty()) pieces += Piece(rest, emptyList())
+        return pieces
+    }
+
+    /** The recordings linked in [text] with where their links are: each once, at its first link, at most [MAX_PER_TEXT]. */
+    private fun linked(text: String): List<Pair<IntRange, Recording>> =
+        Links.find(text).mapNotNull { range -> recording(text.substring(range))?.let { range to it } }
+            .distinctBy { it.second.id }
+            .take(MAX_PER_TEXT)
+
+    /** [start] until [end] in [text] without the spaces and line breaks at either end; empty when that's all it has. */
+    private fun trimmed(text: String, start: Int, end: Int): IntRange {
+        var first = start
+        var last = end
+        while (first < last && text[first].isWhitespace()) first++
+        while (last > first && text[last - 1].isWhitespace()) last--
+        return first until last
     }
 
     /**

@@ -134,6 +134,7 @@ Credibility bands on the site's gauge ("דירוג אמינות"): 0 red `#f5005
 | The chats list | `messages.list` | `{"page"}` | One row per person; `itemProfile{userid,nickname,photostamp,online}`. A page at a time: page 1 held 29 chats for the owner and about 34 for a friend (build 29); the site asks for the next page as its list's end comes into view, stops at an empty one, and merges chats by `fromtokey` (a page can repeat a chat that moved). The site reloads page 1 every 5 s while it's open |
 | Send | `messages.send` | `{"touserid","msg"}` | `{newid}`; the site treats a reply without it as a failure |
 | Who's in the chat | `omniobj` GET user | As "A user" above | The site's chat header shows the photo, the name and `online` |
+| Contacts (`אנשי קשר`, v0.26, #53) | `objectlist` | `{"method":"contacts.most_active","no_pagination":true}` | One call, no pages: user objects (`data{id,nickname,gender,has_photo,points,active}`, `extra.item_profile` with `online`, `extra.photostamp`). Measured 2026-12-07 for the owner: 45 people, 23 KB (about 4 KB with gzip), 270 ms, in an order of its own; everyone he chatted with in about the last 12 months (all within his 48 most recent chats of 95; the next, 12 months and a day old, not), except himself (notes to self), Stips' system account and one other, probably blocked. The site's contacts page filters it by `online` ("online only", `onlineFilterFlg`) or by name; with none it says "עדיין אין לך אנשי קשר". Stips+'s shelf uses it (D-193) |
 
 **Sessions and errors (measured in v0.3):**
 - Account calls made without a live session return `status: "ok"` with **empty data** (`messages.count` → 0/0, `notifications.list` → `[]`, `AskAdditionalData` → false). Only `user.get_app_user` fails, with "המשתמש אינו מחובר למערכת".
@@ -263,7 +264,7 @@ A CI probe read 24 busy questions (26–151 answers each, 1,203 answers) and the
 - **`active` means two different things:**
   - `meta.active` on a question or an answer: whether it's still up. A moderator's removal brings it back `active: false` with the team's messages (`meta.adminMsgs`), which the site shows in its place (`showAdminMsgs`). Stips+ leaves such items out.
   - `active` in `item_profile` and on the user object: whether the account itself is active (not deleted or closed). The site's code reads it nowhere.
-- **"On Stips for":** `hebrew_active_since` in `profile.page_data`, Stips' own phrase for the account's age ("6 שנים ו-9 חודשים"); Stips+ shows it on profiles.
+- **"On Stips for":** `hebrew_active_since` in `profile.page_data`, Stips' own phrase for the account's age ("6 שנים ו-9 חודשים"); Stips+ shows it on profiles. It counts years and months ("1 שנים ו-3 חודשים", "10 חודשים"), and days only in an account's first month ("12 ימים"). **No call gives the day an account was made** (#55, checked 2026-12-07): not the user object, not `profile.page_data`, not `user.login` or `user.get_app_user` (they have the person's own birth date, `birthDate` "29/01/2008", for the signed-in account only). `user_profile_page.time` is when the bio was first saved, not the sign-up.
 
 ### 2.15 The bell's "viewed", notes to self and emoji codes (v0.17)
 
@@ -308,6 +309,12 @@ A CI probe read 24 busy questions (26–151 answers each, 1,203 answers) and the
 - **Drawing the results (the `ready` hook):** `searchCallbacks.web.ready(name, query, promos, results, div)` gets each result: `title` and `content` (HTML with `<b>`), `titleNoFormatting`, `contentNoFormatting`, `url` (the question's own address), `visibleUrl`, `thumbnailImage` (`url`, `width`, `height`; some have none) and `richSnippet.metatags`. Returning `true` means the page draws them, as Google's docs show; Google still draws the count, the page numbers (`.gsc-cursor-page`, which work when clicked from code), its branding and the ad blocks. `content` starts with the date ("6 במאי 2026 ..."), and Google bolds its "...". Google still turns a drawn row's link into its `google.com/url?…&q=` address when tapped. `rendered` comes before the footer is drawn.
 - **Its language:** the count, "Did you mean" and the branding are in the engine's language (Hebrew) even with `hl=en` on `cse.js`.
 - **Its markup** (Dec 2026), which dev-45's page restyled (since dev-46 the page draws its own rows): `div.gsc-webResult.gsc-result > div.gs-webResult.gs-result` holds `.gsc-thumbnail` (`.gs-image-box > a.gs-image > img.gs-image`), `.gsc-thumbnail-inside` (`.gs-title > a.gs-title`), `.gsc-url-top` and `.gsc-table-result` (a second `.gs-title`, `.gs-snippet`, `.gsc-url-bottom`). Elsewhere: `.gsc-result-info`, `.gsc-orderby` and `.gsc-option-menu`, `.gsc-cursor-page` (`.gsc-cursor-current-page`), `.gs-no-results-result`, `.gs-spelling`, and the branding `.gcsc-branding` and `.gcsc-more-maybe-branding-root` ("Search on Google").
+
+### 2.20 imgbb's copies of a picture (v0.26, #54, measured 2026-12-07)
+
+- **Three files per picture**, each with its own id: the upload (`og:image`, `<link rel="image_src">`, the Download button, `CHV.obj.image_viewer.image.url`), a medium copy (the page's own `<img>`, `image_viewer.image.medium.url`) and a small square thumbnail (on the page's id). The upload's id can't be worked out from the others.
+- **The oEmbed answer** (`https://ibb.co/<id>/oembed.json`, 412 B) gives the upload's `width` and `height` but the medium copy's `url`: 295 × 639 (79 KB) for a 1440 × 3120 screenshot (269 KB), 640 × 360 (326 KB) for 1600 × 900 (1.4 MB). That was #54's blur.
+- **The page** (`https://ibb.co/<id>`) is about 22 KB (6 KB with gzip), sets no cookie, and names the upload in its head, within its first 3 KB. All of these answer the app's User-Agent normally.
 
 ## 3. Data model (in the app)
 

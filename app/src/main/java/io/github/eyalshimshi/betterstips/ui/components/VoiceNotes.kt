@@ -55,6 +55,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -65,23 +66,50 @@ import io.github.eyalshimshi.betterstips.data.VoicePlayer
 import io.github.eyalshimshi.betterstips.util.Vocaroo
 
 /**
- * Voice notes (v0.25, D-184): a row for each Vocaroo recording linked in a text, as a voice message in WhatsApp. ▶
- * loads and plays it right there; nothing is read before. [tint] colors the button and the bar ([textColor] the
- * time); [menu] adds ⋮ with the link (chat bubbles have their own long press).
+ * [text] with a voice-note row for each Vocaroo recording right below the line with its link (v0.26), as a voice
+ * message in WhatsApp: ▶ loads and plays it right there, and nothing is read before. The link stays, so it's clear
+ * which one plays. A text without recordings is just [LinkifiedText], [targets] (reply pointers) and all. [tint]
+ * colors the rows' button and bar, [textColor] their time, [rowModifier] sizes them; [menu] adds ⋮ with the link
+ * (chat bubbles have their own long press).
  */
 @Composable
-fun VoiceNotes(
-    recordings: List<Vocaroo.Recording>,
+fun TextWithVoiceNotes(
+    text: String,
+    style: TextStyle,
     modifier: Modifier = Modifier,
+    selectable: Boolean = true,
+    targets: List<TextTarget> = emptyList(),
+    onTarget: (Long) -> Unit = {},
+    rowModifier: Modifier = Modifier,
     tint: Color = MaterialTheme.colorScheme.primary,
     textColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     menu: Boolean = true,
 ) {
-    if (recordings.isEmpty()) return
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        recordings.forEach { recording -> VoiceNoteRow(recording, tint = tint, textColor = textColor, menu = menu) }
+    val pieces = remember(text) { Vocaroo.pieces(text) }
+    if (pieces.none { it.recordings.isNotEmpty() }) {
+        LinkifiedText(text, style = style, modifier = modifier, selectable = selectable, targets = targets, onTarget = onTarget)
+        return
+    }
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        pieces.forEach { piece ->
+            if (!piece.range.isEmpty()) {
+                LinkifiedText(
+                    text.substring(piece.range),
+                    style = style,
+                    selectable = selectable,
+                    targets = targetsIn(targets, piece.range),
+                    onTarget = onTarget,
+                )
+            }
+            piece.recordings.forEach { recording -> VoiceNoteRow(recording, rowModifier, tint = tint, textColor = textColor, menu = menu) }
+        }
     }
 }
+
+/** The [targets] inside [range] of a text, counted from its start: for the piece of the text that shows them. */
+fun targetsIn(targets: List<TextTarget>, range: IntRange): List<TextTarget> =
+    targets.filter { it.range.first >= range.first && it.range.last <= range.last }
+        .map { it.copy(range = (it.range.first - range.first)..(it.range.last - range.first)) }
 
 /** One recording: ▶ or ⏸, the bar to move through it, its time, the speed once it plays, and ⋮. */
 @Composable

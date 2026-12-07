@@ -123,6 +123,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -186,7 +187,8 @@ import io.github.eyalshimshi.betterstips.ui.components.ExpertLine
 import io.github.eyalshimshi.betterstips.ui.components.FooterNote
 import io.github.eyalshimshi.betterstips.ui.components.ImageViewerDialog
 import io.github.eyalshimshi.betterstips.ui.components.LinkifiedText
-import io.github.eyalshimshi.betterstips.ui.components.VoiceNotes
+import io.github.eyalshimshi.betterstips.ui.components.TextWithVoiceNotes
+import io.github.eyalshimshi.betterstips.ui.components.VoiceNoteRow
 import io.github.eyalshimshi.betterstips.ui.components.LocalAppContainer
 import io.github.eyalshimshi.betterstips.ui.components.LocalReplyInPrivate
 import io.github.eyalshimshi.betterstips.ui.feeds.LocalAddTagToFeed
@@ -1298,25 +1300,57 @@ private fun QuestionHero(
 }
 
 /**
- * The question's text, clamped to 3 lines so the answers start early. Vocaroo recordings in it are voice-note rows
- * under it (v0.25); a text that's only their links is just the rows.
+ * The question's text, clamped to [BODY_LINES] lines so the answers start early. A Vocaroo recording's row comes right
+ * below the line with its link (v0.26), once that line shows; the lines count the text only.
  */
 @Composable
 private fun QuestionBody(body: String) {
     var expanded by rememberSaveable { mutableStateOf(false) }
-    var overflowing by remember { mutableStateOf(false) }
-    val recordings = remember(body) { Vocaroo.find(body) }
-    val textShown = remember(body) { !Vocaroo.onlyRecordings(body) }
-    Column(Modifier.padding(horizontal = 16.dp)) {
-        if (textShown) {
-            LinkifiedText(
-                body,
-                style = MaterialTheme.typography.bodyLarge,
-                maxLines = if (expanded) Int.MAX_VALUE else 3,
-                onOverflow = { if (!expanded) overflowing = it },
-            )
+    val pieces = remember(body) { Vocaroo.pieces(body) }
+    // How many lines each piece's text took, folded, and whether it had to be cut: what fits decides what comes next.
+    val lines = remember(body) { mutableStateMapOf<Int, Int>() }
+    val cut = remember(body) { mutableStateMapOf<Int, Boolean>() }
+    Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        var used = 0
+        var stopped = false
+        var more = false
+        pieces.forEachIndexed { index, piece ->
+            val left = if (expanded) Int.MAX_VALUE else BODY_LINES - used
+            if (!stopped && left <= 0) {
+                more = true
+                stopped = true
+            }
+            if (!stopped) {
+                if (!piece.range.isEmpty()) {
+                    LinkifiedText(
+                        body.substring(piece.range),
+                        style = MaterialTheme.typography.bodyLarge,
+                        maxLines = left,
+                        onTextLayout = { result ->
+                            if (!expanded) {
+                                if (lines[index] != result.lineCount) lines[index] = result.lineCount
+                                if (cut[index] != result.hasVisualOverflow) cut[index] = result.hasVisualOverflow
+                            }
+                        },
+                    )
+                    if (!expanded) {
+                        // Cut short, its link may be out of sight: its rows wait for "Show more". Not laid out yet:
+                        // what follows comes on the next frame.
+                        val count = lines[index]
+                        when {
+                            cut[index] == true -> {
+                                more = true
+                                stopped = true
+                            }
+                            count == null -> stopped = true
+                            else -> used += count
+                        }
+                    }
+                }
+                if (!stopped) piece.recordings.forEach { recording -> VoiceNoteRow(recording) }
+            }
         }
-        if (textShown && (overflowing || expanded)) {
+        if (more || expanded) {
             Text(
                 stringResource(if (expanded) R.string.show_less else R.string.show_more),
                 style = MaterialTheme.typography.labelLarge,
@@ -1327,9 +1361,11 @@ private fun QuestionBody(body: String) {
                     .padding(vertical = 6.dp),
             )
         }
-        VoiceNotes(recordings, Modifier.padding(top = if (textShown) 4.dp else 0.dp))
     }
 }
+
+/** How many lines of the question's text show before "Show more". */
+private const val BODY_LINES = 3
 
 /** Collapses to a solid bar with just the question's title (DESIGN-PHILOSOPHY §4: motion follows the scroll). */
 @Composable
@@ -1625,18 +1661,14 @@ private fun AnswerCard(
                     reply?.inBody?.mapNotNull { (range, index) -> stipsOrder.getOrNull(index)?.let { TextTarget(range, it.id) } }.orEmpty()
                 }
                 val answerBody = reply?.body ?: answer.text
-                // Vocaroo recordings are voice notes under the text (v0.25); only their links, and they're all there is.
-                val recordings = remember(answerBody) { Vocaroo.find(answerBody) }
-                if (!Vocaroo.onlyRecordings(answerBody)) {
-                    LinkifiedText(
-                        answerBody,
-                        style = MaterialTheme.typography.bodyLarge,
-                        modifier = Modifier.padding(top = 6.dp, end = 10.dp),
-                        targets = inBody,
-                        onTarget = onJump,
-                    )
-                }
-                VoiceNotes(recordings, Modifier.padding(top = 4.dp, end = 10.dp))
+                // A Vocaroo recording's voice note comes right below the line with its link (v0.26).
+                TextWithVoiceNotes(
+                    answerBody,
+                    style = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier.padding(top = 6.dp, end = 10.dp),
+                    targets = inBody,
+                    onTarget = onJump,
+                )
                 answer.links.forEach { link ->
                     AttachedLink(
                         link.url,

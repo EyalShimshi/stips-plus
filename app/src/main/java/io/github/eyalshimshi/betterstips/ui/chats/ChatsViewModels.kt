@@ -43,6 +43,14 @@ data class ChatsUiState(
     val moreFailed: Boolean = false,
     /** Chats pinned on top (#33), the latest pin first, as they last looked; the list's own copies win when loaded. */
     val pinned: List<Conversation> = emptyList(),
+    /**
+     * When each loaded chat's "online" was read (ms), by the person's id: when the page it's from came (#53). Page 1
+     * comes again with every new message, later pages only once, so the shelf knows whose word is newer for each.
+     */
+    val onlineAt: Map<Long, Long> = emptyMap(),
+    /** Everyone chatted with in about the last year, with who's online (#53, the site's contacts); [contactsAt] when. */
+    val contacts: List<Author> = emptyList(),
+    val contactsAt: Long = 0L,
 )
 
 class ChatsViewModel(private val repository: StipsRepository, session: SessionStore, private val pins: PinnedChats) : ViewModel() {
@@ -50,6 +58,7 @@ class ChatsViewModel(private val repository: StipsRepository, session: SessionSt
     val state: StateFlow<ChatsUiState> = _state.asStateFlow()
     private var job: Job? = null
     private var moreJob: Job? = null
+    private var contactsJob: Job? = null
 
     /** The signed-in account, whose pins these are (#33). */
     private var account: Long? = null
@@ -67,10 +76,12 @@ class ChatsViewModel(private val repository: StipsRepository, session: SessionSt
                 if (userId == null) {
                     job?.cancel()
                     moreJob?.cancel()
+                    contactsJob?.cancel()
                     generation++
                     _state.value = ChatsUiState()
                 } else {
-                    _state.update { it.copy(pinned = pins.read(userId)) }
+                    contactsJob?.cancel()
+                    _state.update { it.copy(pinned = pins.read(userId), contacts = emptyList(), contactsAt = 0L) }
                     load(refreshing = false)
                 }
             }
@@ -99,9 +110,32 @@ class ChatsViewModel(private val repository: StipsRepository, session: SessionSt
 
     fun retry() = load(refreshing = false)
 
-    /** Coming back to the app on Chats (v0.16): the list again, quietly, unless it came in moments ago. */
+    /** Coming back to the app on Chats (v0.16): the list again, quietly, unless it came in moments ago; who's online too. */
     fun refreshIfStale() {
         if (AutoRefresh.due(loadedAt, System.currentTimeMillis())) refreshQuietly()
+        refreshContacts()
+    }
+
+    /**
+     * Who's online among everyone chatted with in about the last year (#53): the site's contacts list, in one call. It
+     * comes with the list, on coming back, and every [ChatRules.CONTACTS_EVERY_MS] while Chats is on screen; not again
+     * within [ChatRules.CONTACTS_FRESH_MS] unless [force]. A failure keeps the shelf as it was.
+     */
+    fun refreshContacts(force: Boolean = false) {
+        val owner = account ?: return
+        if (contactsJob?.isActive == true) return
+        if (!force && System.currentTimeMillis() - _state.value.contactsAt < ChatRules.CONTACTS_FRESH_MS) return
+        contactsJob = viewModelScope.launch {
+            try {
+                val list = repository.contacts()
+                if (owner != account) return@launch
+                _state.update { it.copy(contacts = list, contactsAt = System.currentTimeMillis()) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // The shelf keeps who it had; the next check tries again.
+            }
+        }
     }
 
     /**
@@ -120,6 +154,7 @@ class ChatsViewModel(private val repository: StipsRepository, session: SessionSt
                         error = null,
                         page = maxOf(st.page, 1),
                         end = if (st.page == 0) list.isEmpty() else st.end,
+                        onlineAt = ChatRules.onlineReadAt(st.onlineAt, list, loadedAt),
                     )
                 }
                 syncPins()
@@ -142,9 +177,16 @@ class ChatsViewModel(private val repository: StipsRepository, session: SessionSt
             try {
                 val list = repository.conversations(page = next)
                 if (gen != generation) return@launch
+                val at = System.currentTimeMillis()
                 _state.update { st ->
                     val added = ChatRules.newOnPage(st.conversations, list)
-                    st.copy(conversations = st.conversations + added, page = next, end = added.isEmpty(), loadingMore = false)
+                    st.copy(
+                        conversations = st.conversations + added,
+                        page = next,
+                        end = added.isEmpty(),
+                        loadingMore = false,
+                        onlineAt = ChatRules.onlineReadAt(st.onlineAt, added, at),
+                    )
                 }
                 syncPins()
             } catch (e: CancellationException) {
@@ -160,6 +202,7 @@ class ChatsViewModel(private val repository: StipsRepository, session: SessionSt
         job?.cancel()
         moreJob?.cancel()
         generation++
+        refreshContacts(force = true)
         job = viewModelScope.launch {
             _state.update { it.copy(loading = !refreshing, refreshing = refreshing, error = null, loadingMore = false, moreFailed = false) }
             try {
@@ -173,6 +216,7 @@ class ChatsViewModel(private val repository: StipsRepository, session: SessionSt
                         refreshing = false,
                         page = 1,
                         end = list.isEmpty(),
+                        onlineAt = ChatRules.onlineReadAt(emptyMap(), list, loadedAt),
                     )
                 }
                 syncPins()
@@ -569,13 +613,42 @@ object ChatRules {
     }
 
     /**
-     * The shelf on top of Chats (#20), as on Instagram: the people of recent chats who are online now, the most
-     * recent first (at the start, the right in Hebrew). Notes to self come before them, on their own.
+     * The shelf on top of Chats (#20), as on Instagram: who's online now among the people of the chats loaded so far,
+     * the most recent chat first (at the start, the right in Hebrew), then the rest of [contacts] who are (#53: the
+     * site's contacts, everyone chatted with in about the last year, so the shelf doesn't end with the loaded chats).
+     * Someone in both is as the newer word says: each chat's from when its page came ([onlineAt], by id; page 1 comes
+     * again with every new message, later pages only once), the contacts' from [contactsAt].
+     * Notes to self come before them, on their own.
      */
-    fun onlineShelf(conversations: List<Conversation>, myId: Long?): List<Author> =
-        conversations.map { it.other }
-            .filter { it.online && it.userId != null && !isNotes(it.userId, myId) }
-            .distinctBy { it.userId }
+    fun onlineShelf(
+        conversations: List<Conversation>,
+        myId: Long?,
+        contacts: List<Author> = emptyList(),
+        onlineAt: Map<Long, Long> = emptyMap(),
+        contactsAt: Long = 0L,
+    ): List<Author> {
+        val contactById = contacts.filter { it.userId != null }.associateBy { it.userId }
+        val people = conversations.map { it.other }.filter { it.userId != null }.distinctBy { it.userId }
+        val fromChats = people.mapNotNull { person ->
+            val id = person.userId ?: return@mapNotNull null
+            val contact = contactById[id]
+            val online = if (contact != null && contactsAt > (onlineAt[id] ?: 0L)) contact.online else person.online
+            if (online) person.copy(online = true) else null
+        }
+        val inChats = people.map { it.userId }.toSet()
+        val fromContacts = contacts.filter { it.online && it.userId != null && it.userId !in inChats }.distinctBy { it.userId }
+        return (fromChats + fromContacts).filter { !isNotes(it.userId, myId) }
+    }
+
+    /** When each loaded chat's "online" was read (#53), once [chats] came at [at]: theirs then, the others' as before. */
+    fun onlineReadAt(onlineAt: Map<Long, Long>, chats: List<Conversation>, at: Long): Map<Long, Long> =
+        onlineAt + chats.mapNotNull { c -> c.other.userId?.let { it to at } }
+
+    /** How often the shelf asks who's online while Chats is on screen (#53, the owner's pick). */
+    const val CONTACTS_EVERY_MS = 30_000L
+
+    /** Who's online isn't asked again sooner than this, unless by hand: just loaded with the list, or coming back. */
+    const val CONTACTS_FRESH_MS = 25_000L
 
     /** The chats the search on top of Chats finds (#20): by the person's name, and notes to self by [notesName]. */
     fun matching(conversations: List<Conversation>, query: String, myId: Long?, notesName: String): List<Conversation> {

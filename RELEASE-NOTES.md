@@ -8,3 +8,12 @@
 
 **Animations**
 - Opening search has its own switch in Settings → Animations, and *Less animations* keeps it.
+
+**Pictures, voice notes and links**
+- Pictures from imgbb links show as they were uploaded, sharp when you zoom in. Before, the app showed imgbb's smaller copy.
+- A picture link attached to a question or an answer shows as its link, and a tap opens the picture in the app. No more "Show image" button.
+- A Vocaroo recording's player sits right below its link, so it's clear which one plays.
+- Links on thanks walls open: Stips links in the app, pictures in the app's viewer, recordings play right there.
+
+**Chats**
+- The shelf of who's online shows everyone you've chatted with in the past year who's online now, not only the chats loaded so far. It checks every 30 seconds while Chats is open.

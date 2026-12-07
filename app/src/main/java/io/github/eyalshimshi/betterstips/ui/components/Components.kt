@@ -54,6 +54,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -494,6 +495,8 @@ fun LinkifiedText(
     selectable: Boolean = true,
     targets: List<TextTarget> = emptyList(),
     onTarget: (Long) -> Unit = {},
+    /** Each layout, for its line count (the question's text counts its lines across its pieces, v0.26). */
+    onTextLayout: ((TextLayoutResult) -> Unit)? = null,
 ) {
     val linkColor = MaterialTheme.colorScheme.primary
     val currentOnTarget by rememberUpdatedState(onTarget)
@@ -535,7 +538,10 @@ fun LinkifiedText(
             style = style,
             maxLines = maxLines,
             overflow = TextOverflow.Ellipsis,
-            onTextLayout = { result -> onOverflow?.invoke(result.hasVisualOverflow) },
+            onTextLayout = { result ->
+                onOverflow?.invoke(result.hasVisualOverflow)
+                onTextLayout?.invoke(result)
+            },
             modifier = modifier,
         )
         return
@@ -546,7 +552,10 @@ fun LinkifiedText(
             style = style,
             maxLines = maxLines,
             overflow = TextOverflow.Ellipsis,
-            onTextLayout = { result -> onOverflow?.invoke(result.hasVisualOverflow) },
+            onTextLayout = { result ->
+                onOverflow?.invoke(result.hasVisualOverflow)
+                onTextLayout?.invoke(result)
+            },
         )
     }
 }
