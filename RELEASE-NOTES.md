@@ -2,7 +2,7 @@
 
 **Questions and answers**
 - Your answer's draft stays when you leave a question, with its link, its anonymous switch and whom it replies to. Drafts stay on your phone.
-- Reply to two answers at once: reply to one, then swipe another and hold until the ring around ↩ fills. A quick swipe still switches the reply.
+- Reply to two answers at once: reply to one, then swipe another and hold for a second, until the ring around ↩ fills. A quick swipe still switches the reply.
 - Editing your answer, swipe an answer above it to reply to it: the carets change to point there. The bar under "Editing your answer" shows whom it already replies to, and ✕ takes the reply out.
 - A caret in quotes, like "^", is just a caret, not a reply.
 - See how an edited question looked before: ⋮ → Edit history, or a swipe if you pick it in Settings.

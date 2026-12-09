@@ -196,7 +196,7 @@ Stips+ is a fast, native Android app for reading and answering questions on [sti
 | F-142 | Remove your profile photo (v0.27) | P1 | Your profile's camera button → *Remove photo*, after a confirmation (D-199) |
 | F-143 | A question's edit history (v0.27) | P1 | An edited question's ⋮ → *Edit history*, or a swipe in lists: every version newest first, with its title, words, topics and link, who edited it and when (D-200) |
 | F-144 | Answer drafts (v0.27) | P1 | An answer typed and not posted is there again when the question opens, with its link, its anonymous switch and its replies. On the phone only, per account; posting clears it, signing out forgets all (D-201) |
-| F-145 | Two easy replies (v0.27) | P1 | With a reply started, swipe another answer and hold for 2 seconds (a ring fills around ↩) to reply to both; a quick swipe switches the reply (D-202) |
+| F-145 | Two easy replies (v0.27) | P1 | With a reply started, swipe another answer and hold for a second (a ring fills around ↩) to reply to both; a quick swipe switches the reply (D-202) |
 | F-146 | Reply from a message's notification (v0.27) | P1 | The notification shows the sender's photo, *Reply* (typed in the shade) and *Mark as read*; with the chats lock on, the phone asks to unlock first (D-203) |
 | F-147 | Mark a chat unread (v0.27) | P1 | Hold a chat → *Mark as unread*: a dot by it, and on the Chats tab, until it's opened or marked read (D-204) |
 | F-148 | Export a chat (v0.27) | P2 | A chat's ⋮ → *Export chat*: all of it as a text file like WhatsApp's, sent to any app (D-205) |

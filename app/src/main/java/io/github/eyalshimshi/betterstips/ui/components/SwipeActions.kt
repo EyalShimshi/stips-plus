@@ -209,8 +209,11 @@ fun Modifier.swipeToAct(drag: SwipeDrag, onRight: (() -> Unit)?, onLeft: (() -> 
     )
 }
 
-/** How long a swipe is held past the line to run its held action (v0.27): the owner's "like 2 seconds". */
-const val SWIPE_HOLD_MS = 2_000L
+/**
+ * How long a swipe is held past the line to run its held action (v0.27): the owner asked for "like 2 seconds", then
+ * found that too slow on dev-50 and asked for 1 second. Still well past a quick swipe's moment at the line.
+ */
+const val SWIPE_HOLD_MS = 1_000L
 
 /**
  * Fills [drag]'s hold ring while it's pulled past the line to the right and [enabled] (v0.27), over [SWIPE_HOLD_MS]; the
