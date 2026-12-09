@@ -240,15 +240,14 @@ class QuestionViewModel(
 
     /**
      * Easy reply (v0.10): the draft opens with the carets pointing at [answer], counted in Stips' order from where this
-     * answer will land (the bottom); a pointer the draft already opens with is replaced. Posting counts again, and
-     * corrects the answer afterwards if others came in first.
+     * answer will land (the bottom), or, while editing one (#56), from the edited answer's own place, so only to answers
+     * above it; a pointer the draft already opens with is replaced. Posting counts again, and corrects the answer
+     * afterwards if others came in first.
      */
     fun replyTo(answer: Answer) {
         val s = _state.value
-        if (s.editing != null) return
-        val index = s.answers.indexOfFirst { it.id == answer.id }
-        if (index < 0) return
-        val draft = ReplyRefs.withReply(s.draft, s.answers.size - index)
+        val count = AnswerReplies.count(s.answers, answer.id, s.editing?.id) ?: return
+        val draft = ReplyRefs.withReply(s.draft, count)
         _state.update {
             it.copy(
                 replyTo = answer,
@@ -297,7 +296,8 @@ class QuestionViewModel(
         _state.update {
             it.copy(
                 editing = answer,
-                replyTo = null,
+                // The answer its opening pointer points at, if any: the reply bar shows it, and a swipe changes it (#56).
+                replyTo = if (settings.settings.value.easyReply) AnswerReplies.repliedTo(it.answers, answer) else null,
                 draft = answer.text,
                 draftVersion = it.draftVersion + 1,
                 draftLink = answer.links.firstOrNull(),
@@ -316,13 +316,15 @@ class QuestionViewModel(
     fun post() {
         val current = _state.value
         if (current.posting) return
-        val replyTo = current.replyTo.takeIf { current.editing == null }
+        val replyTo = current.replyTo
         // Emojis never reach Stips: it would cut the answer at the first one (#12).
         var text = EmojiFilter.strip(current.draft).trim()
         if (replyTo != null) {
-            // Counted again: a pull to refresh since the swipe may have brought answers in between.
-            val index = current.answers.indexOfFirst { it.id == replyTo.id }
-            if (index >= 0) text = ReplyRefs.withReply(text, current.answers.size - index)
+            // Counted again: a pull to refresh since the swipe may have brought answers in between. A pointer that's
+            // still right stays as written ("^4" too).
+            AnswerReplies.count(current.answers, replyTo.id, current.editing?.id)?.let { count ->
+                if (ReplyRefs.leadingCount(text) != count) text = ReplyRefs.withReply(text, count)
+            }
         }
         val problem = AnswerRules.check(text)
         if (problem != null) {
@@ -335,6 +337,8 @@ class QuestionViewModel(
                 val editing = current.editing
                 if (editing != null) {
                     repository.editAnswer(editing.id, text, current.draftLink)
+                    // Whom it replies to now (#56), so a later correction keeps pointing there; without a reply, none.
+                    if (replyTo != null) replyTargets.remember(editing.id, replyTo.id) else replyTargets.forget(editing.id)
                 } else {
                     // Anonymous mode (#4) makes every answer anonymous while it's on.
                     val anonymous = current.anonymous || settings.settings.value.anonymousModeOn()
@@ -605,5 +609,27 @@ class QuestionViewModel(
         throw e
     } catch (e: Exception) {
         Result.failure(e)
+    }
+}
+
+/** Pure rules for easy replies on answers (v0.10), also while editing one (#56). Answers are in Stips' order. */
+object AnswerReplies {
+    /**
+     * How many answers up [targetId] is from the answer being written: a new one lands at the end, an edited one
+     * ([editingId]) stays where it is. Null when the carets can't point there (they only point up) or either is gone.
+     */
+    fun count(answers: List<Answer>, targetId: Long, editingId: Long? = null): Int? {
+        val target = answers.indexOfFirst { it.id == targetId }
+        if (target < 0) return null
+        val from = if (editingId == null) answers.size else answers.indexOfFirst { it.id == editingId }
+        return ReplyRefs.countTo(target, from)
+    }
+
+    /** The answer [answer]'s opening pointer points at, or null when it doesn't open with one that does. */
+    fun repliedTo(answers: List<Answer>, answer: Answer): Answer? {
+        val index = answers.indexOfFirst { it.id == answer.id }
+        if (index < 0) return null
+        val count = ReplyRefs.leadingCount(answer.text) ?: return null
+        return ReplyRefs.target(index, count)?.let { answers[it] }
     }
 }

@@ -15,5 +15,10 @@
 - A Vocaroo recording's player sits right below its link, so it's clear which one plays.
 - Links on thanks walls open: Stips links in the app, pictures in the app's viewer, recordings play right there.
 
+**Replies**
+- Editing your answer, swipe an answer above it to reply to it: the carets change to point there. The bar under "Editing your answer" shows whom it already replies to, and ✕ takes the reply out.
+- A caret in quotes, like "^", is just a caret, not a reply.
+
 **Chats**
 - The shelf of who's online shows everyone you've chatted with in the past year who's online now, not only the chats loaded so far. It checks every 30 seconds while Chats is open.
+- What you type in a chat stays when you leave it, as in WhatsApp, and Chats shows it as a draft until you send it. Drafts stay on your phone.

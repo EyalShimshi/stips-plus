@@ -84,6 +84,7 @@
     <string name="chats_empty">No chats yet</string>
     <string name="chats_empty_body">Chats start from someone\'s profile on Stips.</string>
     <string name="you_prefix">You: %1$s</string>
+    <string name="chat_draft">Draft:</string>
     <string name="message_hint">Message…</string>
     <string name="message_copied">Message copied</string>
     <string name="presence_online">Online</string>

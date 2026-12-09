@@ -2,6 +2,8 @@ package io.github.eyalshimshi.betterstips.ui.chats
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import io.github.eyalshimshi.betterstips.data.ChatDraft
+import io.github.eyalshimshi.betterstips.data.ChatDrafts
 import io.github.eyalshimshi.betterstips.data.ChatReadMarks
 import io.github.eyalshimshi.betterstips.data.PinnedChats
 import io.github.eyalshimshi.betterstips.data.SessionStore
@@ -20,6 +22,7 @@ import io.github.eyalshimshi.betterstips.util.ReplyRefs
 import io.github.eyalshimshi.betterstips.util.StipsEmoji
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -27,6 +30,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.ZoneId
 
@@ -272,13 +276,30 @@ class ConversationViewModel(
     private val repository: StipsRepository,
     private val session: SessionStore,
     private val readMarks: ChatReadMarks,
+    private val drafts: ChatDrafts,
     private val userId: Long,
     /** Opened by "reply in private" on this question (v0.18): the message starts out about it, the keyboard open. */
     about: Long? = null,
 ) : ViewModel() {
-    private val _state = MutableStateFlow(ConversationUiState(about = about, focusComposer = if (about != null) 1 else 0))
+    /** The account writing here, whose draft this is (#57). */
+    private val account: Long? = session.session.value.userId
+
+    /** What was being written here and not sent (#57): it's in the box again. */
+    private val kept: ChatDraft? = account?.let { drafts.get(it, userId) }
+
+    private val _state = MutableStateFlow(
+        ConversationUiState(
+            draft = kept?.text.orEmpty(),
+            // Reply in private asks about its question now; otherwise the draft keeps the one it was about.
+            about = about ?: kept?.about,
+            focusComposer = if (about != null) 1 else 0,
+        ),
+    )
     val state: StateFlow<ConversationUiState> = _state.asStateFlow()
     private var pageRequested = false
+
+    /** The message the kept draft replies to (#57), until the first page shows whether it's there. */
+    private var keptReply: Long? = kept?.replyTo
 
     /** Stips' count of unread messages here when the chat opened, from the last chats list; null when unknown (v0.13). */
     private val unreadOnOpen: Int? = repository.unreadInChat(userId)
@@ -290,6 +311,8 @@ class ConversationViewModel(
     val myUserId: Long? get() = session.session.value.userId
 
     init {
+        // A reply in private on a chat with a draft: the draft is about this question now.
+        if (about != null) saveDraft()
         load()
     }
 
@@ -310,6 +333,7 @@ class ConversationViewModel(
                         unread = unread ?: it.unread,
                     )
                 }
+                restoreReply()
                 // Reading the thread is what marks it read on Stips.
                 repository.chatRead(userId)
                 markSeen()
@@ -318,6 +342,57 @@ class ConversationViewModel(
             } catch (e: Exception) {
                 _state.update { it.copy(loading = false, error = e.asApiException()) }
             }
+        }
+    }
+
+    /**
+     * The kept draft's reply (#57), once the first page is in: when its message is there and the draft still opens with
+     * carets, it's a reply again, the carets counted anew (messages may have come since). Otherwise they stay as typed.
+     */
+    private fun restoreReply() {
+        val id = keptReply ?: return
+        keptReply = null
+        val s = _state.value
+        val target = s.messages.firstOrNull { it.id == id }
+        val count = ChatRules.replyCount(s.messages, id)
+        if (target != null && count != null && s.replyTo == null && ReplyRefs.leadingCount(s.draft) != null) {
+            _state.update { it.copy(replyTo = target, draft = ReplyRefs.withReply(it.draft, count), draftVersion = it.draftVersion + 1) }
+        }
+        saveDraft()
+    }
+
+    /** What's in the box, kept for the next time this chat opens (#57); nothing when it's empty. */
+    private fun saveDraft() {
+        val owner = draftOwner() ?: return
+        val s = _state.value
+        drafts.set(owner, userId, ChatDraft(s.draft, s.replyTo?.id ?: keptReply, s.about))
+    }
+
+    /**
+     * Whose draft this is: the account the chat was opened by, while it's still the one signed in (#57). A chat screen
+     * can outlast signing out (under the block screen, or in a tab's history), and nothing is kept for an account then.
+     */
+    private fun draftOwner(): Long? = account?.takeIf { it == session.session.value.userId }
+
+    /**
+     * Back on this chat (#57): when its draft changed meanwhile in another screen of the same chat (opened again from
+     * their profile, say), that's the newer one, also when it was sent from there. Not while a message is on its way.
+     */
+    fun syncDraft() {
+        val owner = draftOwner() ?: return
+        val s = _state.value
+        if (s.sending) return
+        val newer = drafts.get(owner, userId)
+        val text = newer?.text.orEmpty()
+        if (text == s.draft || (newer == null && s.draft.isBlank())) return
+        keptReply = null
+        _state.update {
+            it.copy(
+                draft = text,
+                draftVersion = it.draftVersion + 1,
+                replyTo = newer?.replyTo?.let { id -> it.messages.firstOrNull { m -> m.id == id } },
+                about = newer?.about,
+            )
         }
     }
 
@@ -439,6 +514,8 @@ class ConversationViewModel(
             val replyTo = if (it.replyTo != null && ReplyRefs.leadingCount(text) == null) null else it.replyTo
             it.copy(draft = text, replyTo = replyTo, sendError = null)
         }
+        if (ReplyRefs.leadingCount(text) == null) keptReply = null
+        saveDraft()
     }
 
     /**
@@ -448,6 +525,7 @@ class ConversationViewModel(
     fun replyTo(message: ChatMessage) {
         val s = _state.value
         val count = ChatRules.replyCount(s.messages, message.id) ?: return
+        keptReply = null
         _state.update {
             it.copy(
                 replyTo = message,
@@ -457,63 +535,77 @@ class ConversationViewModel(
                 sendError = null,
             )
         }
+        saveDraft()
     }
 
     fun cancelReply() {
+        keptReply = null
         _state.update { it.copy(replyTo = null, draft = ReplyRefs.withoutReply(it.draft), draftVersion = it.draftVersion + 1) }
+        saveDraft()
     }
 
     /** The message won't be about the question after all (reply in private, v0.18). */
     fun removeAbout() {
         _state.update { it.copy(about = null) }
+        saveDraft()
     }
 
     fun send() {
         val current = _state.value
         if ((current.draft.isBlank() && current.about == null) || current.sending) return
+        // On its way, it's no draft any more (#57); kept again if it fails.
+        draftOwner()?.let { drafts.set(it, userId, null) }
         viewModelScope.launch {
             _state.update { it.copy(sending = true, sendError = null) }
-            try {
-                var text = current.draft.trim()
-                val replyTo = current.replyTo
-                if (replyTo != null) {
-                    // Stips can't edit a sent message, so the carets are counted again just before sending, with the
-                    // newest messages in: ones that came while the user wrote land in between.
-                    pollNew()
-                    ChatRules.replyCount(_state.value.messages, replyTo.id)?.let { text = ReplyRefs.withReply(text, it) }
-                }
-                // Reply in private (v0.18): the question's link on a line of its own, which the bubble shows as a card.
-                current.about?.let { text = ChatLinks.withLink(text, ChatLinks.questionLink(it)) }
-                val id = repository.sendMessage(userId, text)
-                if (id == null) {
-                    // Stips always answers with the new id (the site treats a missing one as a failure); if it ever
-                    // doesn't, fetch the message rather than guess an id the next check would duplicate.
-                    _state.update {
-                        it.copy(draft = "", draftVersion = it.draftVersion + 1, replyTo = null, about = null, sending = false, unread = null)
-                    }
-                    pollNew()
-                    return@launch
-                }
-                // As Stips will show it back: a :code: typed by hand is its emoji (#22).
-                val sent = ChatMessage(id = id, text = StipsEmoji.inChat(text), time = java.time.Instant.now(), fromUserId = myUserId, toUserId = userId)
-                _state.update { s ->
-                    s.copy(
-                        messages = ChatRules.merge(s.messages, listOf(sent)),
-                        draft = "",
-                        draftVersion = s.draftVersion + 1,
-                        replyTo = null,
-                        about = null,
-                        sending = false,
-                        // Writing back reads the chat, as in WhatsApp.
-                        unread = null,
-                    )
-                }
-                markSeen()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _state.update { it.copy(sending = false, sendError = e.asApiException()) }
+            // Leaving the chat at once doesn't stop it (#57): it's sent, or kept as the draft when sending fails.
+            withContext(NonCancellable) { deliver(current) }
+        }
+    }
+
+    private suspend fun deliver(current: ConversationUiState) {
+        try {
+            var text = current.draft.trim()
+            val replyTo = current.replyTo
+            if (replyTo != null) {
+                // Stips can't edit a sent message, so the carets are counted again just before sending, with the
+                // newest messages in: ones that came while the user wrote land in between.
+                pollNew()
+                ChatRules.replyCount(_state.value.messages, replyTo.id)?.let { text = ReplyRefs.withReply(text, it) }
             }
+            // Reply in private (v0.18): the question's link on a line of its own, which the bubble shows as a card.
+            current.about?.let { text = ChatLinks.withLink(text, ChatLinks.questionLink(it)) }
+            val id = repository.sendMessage(userId, text)
+            if (id == null) {
+                // Stips always answers with the new id (the site treats a missing one as a failure); if it ever
+                // doesn't, fetch the message rather than guess an id the next check would duplicate.
+                _state.update {
+                    it.copy(draft = "", draftVersion = it.draftVersion + 1, replyTo = null, about = null, sending = false, unread = null)
+                }
+                saveDraft()
+                pollNew()
+                return
+            }
+            // As Stips will show it back: a :code: typed by hand is its emoji (#22).
+            val sent = ChatMessage(id = id, text = StipsEmoji.inChat(text), time = java.time.Instant.now(), fromUserId = myUserId, toUserId = userId)
+            _state.update { s ->
+                s.copy(
+                    messages = ChatRules.merge(s.messages, listOf(sent)),
+                    draft = "",
+                    draftVersion = s.draftVersion + 1,
+                    replyTo = null,
+                    about = null,
+                    sending = false,
+                    // Writing back reads the chat, as in WhatsApp.
+                    unread = null,
+                )
+            }
+            saveDraft()
+            markSeen()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            _state.update { it.copy(sending = false, sendError = e.asApiException()) }
+            saveDraft()
         }
     }
 }

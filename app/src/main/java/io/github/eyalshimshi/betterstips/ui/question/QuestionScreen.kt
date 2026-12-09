@@ -403,10 +403,11 @@ fun QuestionScreen(
         val signedIn = session.signedIn
         val me = session.userId
         val expert = settings.expertMode
-        // Easy reply (v0.10): signed in, writing a new answer (not editing one). It corrects its carets by editing the
-        // answer, which Stips doesn't allow below 50 credibility points, so it's off then; quotes stay (v0.13).
+        // Easy reply (v0.10): signed in, writing an answer, or editing one (#56: then to answers above it only). It
+        // corrects its carets by editing the answer, which Stips doesn't allow below 50 credibility points, so it's off
+        // then; quotes stay (v0.13).
         val editAllowed = knownCredibility()?.let(CredRules::canEdit) ?: true
-        val canReply = signedIn && settings.easyReply && editAllowed && state.editing == null
+        val canReply = signedIn && settings.easyReply && editAllowed
         val badgesVersion by container.userBadges.version.collectAsStateWithLifecycle()
         val moderatorOf: (Answer) -> ModeratorBadge? = { answer ->
             val userId = answer.author.userId
@@ -436,7 +437,9 @@ fun QuestionScreen(
         val replyInPrivate = LocalReplyInPrivate.current
         val answerMenu: (Answer) -> List<MenuEntry> = { answer ->
             buildList {
-                if (canReply) add(MenuEntry(replyLabel, Icons.AutoMirrored.Filled.Reply) { vm.replyTo(answer) })
+                if (canReply && AnswerReplies.count(state.answers, answer.id, state.editing?.id) != null) {
+                    add(MenuEntry(replyLabel, Icons.AutoMirrored.Filled.Reply) { vm.replyTo(answer) })
+                }
                 // Its text as it shows, without the reply's carets when they're hidden (#38); anyone's answer.
                 add(
                     MenuEntry(copyAnswerLabel, Icons.Outlined.ContentCopy, swipe = AnswerSwipe.Copy) {
@@ -484,8 +487,9 @@ fun QuestionScreen(
         val myAnswerAction = settings.myAnswerSwipe
         val leftTipText = stringResource(R.string.tip_swipe_left, stringResource(answerSwipeLabel(myAnswerAction)))
         val currentAnswers by rememberUpdatedState(answers)
-        LaunchedEffect(answers.isNotEmpty(), canReply, tipsAllowed) {
-            if (!tipsAllowed || !canReply || answers.isEmpty() || !tutorials.due(Tutorials.Tip.AnswerReply)) return@LaunchedEffect
+        LaunchedEffect(answers.isNotEmpty(), canReply, tipsAllowed, state.editing == null) {
+            // Not while editing (#56): the answer it would show it on may be below the edited one.
+            if (!tipsAllowed || !canReply || state.editing != null || answers.isEmpty() || !tutorials.due(Tutorials.Tip.AnswerReply)) return@LaunchedEffect
             delay(TIP_DELAY_MS)
             val shown = currentAnswers.map { it.id }.toSet()
             val target = listState.layoutInfo.visibleItemsInfo
@@ -1027,12 +1031,14 @@ private fun QuestionContent(
                         stipsOrder = stipsOrder,
                         isHidden = isHidden,
                         onJump = { revealAnswer(it) },
-                        onSwipeReply = onReply?.let { replyTo ->
-                            {
-                                tutorials.done(Tutorials.Tip.AnswerReply)
-                                replyTo(answer)
-                            }
-                        },
+                        // While editing, a reply points from the edited answer, so only up from it (#56).
+                        onSwipeReply = onReply?.takeIf { AnswerReplies.count(state.answers, answer.id, state.editing?.id) != null }
+                            ?.let { replyTo ->
+                                {
+                                    tutorials.done(Tutorials.Tip.AnswerReply)
+                                    replyTo(answer)
+                                }
+                            },
                         highlightKey = highlight?.takeIf { it.answerId == answer.id }?.nonce,
                         moderator = moderatorOf(answer),
                         onShowHistory = if (answer.edited) ({ onHistory(answer) }) else null,
@@ -1997,7 +2003,6 @@ private fun Composer(
                     }
                 }
                 val replyTo = state.replyTo
-                if (replyTo != null && editing == null) ReplyBar(replyTo, onCancelReply)
                 if (editing != null) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -2006,6 +2011,8 @@ private fun Composer(
                         TextButton(onClick = onCancelEdit) { Text(stringResource(R.string.action_cancel)) }
                     }
                 }
+                // Also while editing (#56): whom the answer replies to, under the "Editing your answer" banner.
+                if (replyTo != null) ReplyBar(replyTo, onCancelReply)
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     itemVerticalAlignment = Alignment.CenterVertically,

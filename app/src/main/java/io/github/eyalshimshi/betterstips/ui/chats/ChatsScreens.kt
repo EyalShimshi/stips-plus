@@ -119,11 +119,15 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -173,6 +177,7 @@ import io.github.eyalshimshi.betterstips.util.ReplyRefs
 import io.github.eyalshimshi.betterstips.util.ChatLinks
 import io.github.eyalshimshi.betterstips.util.SwipeSide
 import io.github.eyalshimshi.betterstips.util.TutorialRules
+import io.github.eyalshimshi.betterstips.data.ChatDrafts
 import io.github.eyalshimshi.betterstips.data.Tutorials
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -279,6 +284,12 @@ fun ChatsScreen(onOpenConversation: (Long, String) -> Unit, onSignIn: () -> Unit
     // Pinned chats on top (#33), the latest pin first; at most five.
     val shown = remember(state.conversations, state.pinned) { ChatRules.withPinned(state.conversations, state.pinned) }
     val pinnedIds: Set<Long?> = remember(state.pinned) { state.pinned.map { it.other.userId }.toSet() }
+    // What's being written in each chat (#57) shows in place of its last message.
+    val drafts by container.chatDrafts.drafts.collectAsStateWithLifecycle()
+    val draftOf: (Conversation) -> String? = { conversation ->
+        val other = conversation.other.userId
+        if (myId == null || other == null) null else ChatDrafts.preview(drafts[ChatDrafts.Key(myId, other)])
+    }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val pinFullText = stringResource(R.string.chat_pin_full, ChatRules.MAX_PINNED)
@@ -347,6 +358,7 @@ fun ChatsScreen(onOpenConversation: (Long, String) -> Unit, onSignIn: () -> Unit
                                 notes = ChatRules.isNotes(conversation.other.userId, myId),
                                 me = me,
                                 pinned = conversation.other.userId in pinnedIds,
+                                draft = draftOf(conversation),
                                 onPin = { togglePin(conversation) },
                             ) { open(conversation) }
                         }
@@ -411,6 +423,7 @@ fun ChatsScreen(onOpenConversation: (Long, String) -> Unit, onSignIn: () -> Unit
                         notes = ChatRules.isNotes(conversation.other.userId, myId),
                         me = me,
                         pinned = conversation.other.userId in pinnedIds,
+                        draft = draftOf(conversation),
                         onPin = { togglePin(conversation) },
                     ) { open(conversation) }
                 }
@@ -626,7 +639,8 @@ private fun DmSettingsButton(onClick: () -> Unit) {
 
 /**
  * A chat in the list. Notes to self (#20) say so, with the bookmark, and never count as unread. A long press offers to
- * pin it on top, or unpin it ([onPin], #33); a pinned chat shows a pin by its time.
+ * pin it on top, or unpin it ([onPin], #33); a pinned chat shows a pin by its time. A message being written there
+ * ([draft], #57) shows in place of the last one, after "Draft:" in the accent color, as in WhatsApp.
  */
 @Composable
 private fun ConversationRow(
@@ -634,6 +648,7 @@ private fun ConversationRow(
     notes: Boolean = false,
     me: Author? = null,
     pinned: Boolean = false,
+    draft: String? = null,
     onPin: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
@@ -643,6 +658,19 @@ private fun ConversationRow(
         stringResource(R.string.you_prefix, last)
     } else {
         last
+    }
+    val draftLabel = stringResource(R.string.chat_draft)
+    val accent = MaterialTheme.colorScheme.primary
+    val supporting = remember(draft, draftLabel, accent, preview) {
+        if (draft == null) {
+            AnnotatedString(preview)
+        } else {
+            buildAnnotatedString {
+                withStyle(SpanStyle(color = accent, fontWeight = FontWeight.Medium)) { append(draftLabel) }
+                append(' ')
+                append(draft)
+            }
+        }
     }
     val time = agoText(conversation.time).ifBlank { conversation.timeText.orEmpty() }
     var menuOpen by remember { mutableStateOf(false) }
@@ -654,7 +682,7 @@ private fun ConversationRow(
             headlineContent = {
                 Text(if (notes) stringResource(R.string.notes_title) else authorName(conversation.other), maxLines = 1, overflow = TextOverflow.Ellipsis)
             },
-            supportingContent = { Text(preview, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            supportingContent = { Text(supporting, maxLines = 1, overflow = TextOverflow.Ellipsis) },
             leadingContent = {
                 if (notes) NotesAvatar(me ?: conversation.other, 48.dp) else PresenceAvatar(conversation.other, 48.dp)
             },
@@ -716,7 +744,7 @@ private fun ConversationRow(
  */
 @Composable
 fun ConversationScreen(userId: Long, name: String, onBack: () -> Unit, onForward: (String) -> Unit, about: Long? = null) {
-    val vm = appViewModel { ConversationViewModel(it.repository, it.session, it.chatReadMarks, userId, about) }
+    val vm = appViewModel { ConversationViewModel(it.repository, it.session, it.chatReadMarks, it.chatDrafts, userId, about) }
     val state by vm.state.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -804,6 +832,8 @@ fun ConversationScreen(userId: Long, name: String, onBack: () -> Unit, onForward
     // New messages every 3 s while the chat is on screen, slower after failures; their status about once a minute (#6).
     LaunchedEffect(vm, lifecycleOwner) {
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            // Back here: a draft written meanwhile in another screen of this chat is the newer one (#57).
+            vm.syncDraft()
             var misses = 0
             var polls = 0
             while (true) {

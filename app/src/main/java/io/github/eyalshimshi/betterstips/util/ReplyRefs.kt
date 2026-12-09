@@ -5,7 +5,7 @@ package io.github.eyalshimshi.betterstips.util
  * carets, one per answer up the list ("^^" = two up), or a number and a caret for more ("4^", also "^4"). Mostly at
  * the start, on its own line or straight before the words; sometimes later in the text, and sometimes stacked
  * ("^^^" then "^^" on the next line) to answer two people at once. Answers count in Stips' order, oldest first
- * (SPEC-04 §2.12). Pure.
+ * (SPEC-04 §2.12). Carets in double quotes ("^") are written about, not pointers (v0.26). Pure.
  */
 object ReplyRefs {
     /** One pointer: [count] answers up, at [range] in the text; [leading] when it opens the answer. */
@@ -35,13 +35,20 @@ object ReplyRefs {
 
     private fun isSeparator(c: Char) = c.isWhitespace() || c == ',' || c == ':' || c == '-' || c == '\u2013'
 
+    // Double quotes, straight, curly or Hebrew (gershayim).
+    private fun isQuote(c: Char) = c == '"' || c == '\u201C' || c == '\u201D' || c == '\u201E' || c == '\u05F4'
+
+    /** A pointer in double quotes ("^", “^^”) is the caret itself, written about, not a reply (the owner's ask, v0.26). */
+    private fun quoted(text: String, range: IntRange): Boolean =
+        range.first > 0 && range.last + 1 < text.length && isQuote(text[range.first - 1]) && isQuote(text[range.last + 1])
+
     fun parse(text: String): Parsed {
         if ('^' !in text) return Parsed(emptyList(), 0)
         val masked = emoticon.replace(text) { " ".repeat(it.value.length) }
         val found = token.findAll(masked).mapNotNull { m ->
             val number = m.groups[1]?.value ?: m.groups[2]?.value
             val count = number?.toIntOrNull() ?: m.value.length
-            if (count in 1..MAX_COUNT) m.range to count else null
+            if (count in 1..MAX_COUNT && !quoted(text, m.range)) m.range to count else null
         }.toList()
         var pos = 0
         while (pos < text.length && isSeparator(text[pos])) pos++
@@ -86,6 +93,13 @@ object ReplyRefs {
 
     /** The index answer [index] points at with [count] (both in Stips' order), or null above the first answer. */
     fun target(index: Int, count: Int): Int? = (index - count).takeIf { count >= 1 && it in 0 until index }
+
+    /**
+     * The count that points from the answer at [from] to the one at [target] (both in Stips' order): a new answer
+     * points from where it lands, the list's end; one being edited from its own place (#56). Null when [target] isn't
+     * above it, as carets only point up.
+     */
+    fun countTo(target: Int, from: Int): Int? = (from - target).takeIf { target in 0 until from }
 
     /**
      * Reads the pointers of the answer at [index] (in Stips' order) against the answers above it. The text stays as

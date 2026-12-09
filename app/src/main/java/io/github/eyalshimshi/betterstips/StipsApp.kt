@@ -16,6 +16,7 @@ import io.github.eyalshimshi.betterstips.data.TagLists
 import io.github.eyalshimshi.betterstips.data.FeedWarmer
 import io.github.eyalshimshi.betterstips.data.BlockStore
 import io.github.eyalshimshi.betterstips.data.ChannelsSource
+import io.github.eyalshimshi.betterstips.data.ChatDrafts
 import io.github.eyalshimshi.betterstips.data.ChatLock
 import io.github.eyalshimshi.betterstips.data.ChatReadMarks
 import io.github.eyalshimshi.betterstips.data.FeedCache
@@ -170,6 +171,9 @@ class AppContainer(private val app: Application) {
     /** Recent question searches (#51), on this phone only; read when search first opens. */
     val searchHistory: SearchHistory by lazy { SearchHistory(app) }
 
+    /** What was typed in each chat and not sent yet (#57), on this phone only; read when chats first open. */
+    val chatDrafts: ChatDrafts by lazy { ChatDrafts(app, appScope) }
+
     val imageLoader: ImageLoader = ImageLoader.Builder(app)
         .okHttpClient(imageClient)
         .memoryCache { MemoryCache.Builder(app).maxSizePercent(0.2).build() }
@@ -195,7 +199,8 @@ class AppContainer(private val app: Application) {
 
     /**
      * Signing out leaves nothing of the account on the phone (#14): its notifications, which questions it answered
-     * anonymously, what it read and replied to. Settings, saved questions and hidden content are the phone's.
+     * anonymously, what it read and replied to, what it was writing in chats (#57). Settings, saved questions and hidden
+     * content are the phone's.
      */
     private fun forgetAccountData() {
         io.github.eyalshimshi.betterstips.notify.Notifier.forgetAccount(app)
@@ -204,6 +209,7 @@ class AppContainer(private val app: Application) {
         chatReadMarks.clear()
         replyTargets.clear()
         seenNotifications.clear()
+        chatDrafts.clear()
         // The feeds' kept lists carry the account's pins and safe filter (v0.24).
         tagLists.clear()
     }

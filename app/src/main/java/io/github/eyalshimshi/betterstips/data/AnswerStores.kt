@@ -66,6 +66,11 @@ class ReplyTargets(context: Context) {
         keepNewest(prefs, MAX)
     }
 
+    /** An edited answer that doesn't reply any more (#56): nothing to correct later. */
+    fun forget(answerId: Long) {
+        if (prefs.contains(answerId.toString())) prefs.edit().remove(answerId.toString()).apply()
+    }
+
     /** Signing out forgets this account's replies (#14). */
     fun clear() = prefs.edit().clear().apply()
 

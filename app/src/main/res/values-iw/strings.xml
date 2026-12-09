@@ -90,6 +90,7 @@
     <string name="chats_empty">אין עדיין שיחות</string>
     <string name="chats_empty_body">שיחות מתחילות מהפרופיל של מישהו בסטיפס.</string>
     <string name="you_prefix">אני: %1$s</string>
+    <string name="chat_draft">טיוטה:</string>
     <string name="message_hint">הודעה…</string>
     <string name="message_copied">ההודעה הועתקה</string>
     <string name="presence_online">מחובר/ת</string>
