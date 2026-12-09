@@ -26,7 +26,7 @@ Stips+ is an independent Android app for [Stips](https://stips.co.il), not affil
 | The network log | Memory only | Which call, its answer code and timing. Never parameters, cookies, tokens, passwords or what you wrote. Nothing leaves the phone unless you share it |
 | Crash reports | App-private storage | Only until you copy or report one; nothing is sent by itself |
 | Recent searches | App-private storage | The last 10 question searches, on this phone only: never in backups. *Clear* in search forgets them, and a long press forgets one |
-| Drafts in chats | App-private storage | What you typed in a chat and haven't sent, per account, on this phone only: never in backups. Sending it clears it, and signing out deletes them all (since v0.26) |
+| Drafts in chats | App-private storage | What you typed in a chat and haven't sent, per account, on this phone only: never in backups. Sending it clears it, and signing out deletes them all (since v0.27) |
 
 ## Where else it connects
 
