@@ -23,6 +23,7 @@ import io.github.eyalshimshi.betterstips.data.model.PenPalAllowance
 import io.github.eyalshimshi.betterstips.data.model.PenPalPost
 import io.github.eyalshimshi.betterstips.data.model.ProfilePage
 import io.github.eyalshimshi.betterstips.data.model.Question
+import io.github.eyalshimshi.betterstips.data.model.QuestionRevision
 import io.github.eyalshimshi.betterstips.data.model.SITE_URL
 import io.github.eyalshimshi.betterstips.data.model.StipsNotification
 import io.github.eyalshimshi.betterstips.data.model.ThanksMessage
@@ -209,6 +210,18 @@ class StipsRepository(
                 put("method", "omniobj_revision.for_item")
                 put("itemid", answerId)
                 put("itemObjType", "ans")
+            },
+        ),
+    )
+
+    /** An edited question's earlier versions, newest first, as the site's "גרסאות קודמות" lists them (v0.27). */
+    suspend fun questionRevisions(questionId: Long): List<QuestionRevision> = Parsers.questionRevisions(
+        api.call(
+            "objectlist",
+            buildJsonObject {
+                put("method", "omniobj_revision.for_item")
+                put("itemid", questionId)
+                put("itemObjType", "ask")
             },
         ),
     )
@@ -493,6 +506,15 @@ class StipsRepository(
         }
         if (saved) session.refreshProfile()
         return saved
+    }
+
+    /** Removes the signed-in user's profile photo (`profile.remove_photo`, as the site's "הסרת תמונה" does; v0.27). */
+    suspend fun removeProfilePhoto() {
+        withSession {
+            val userId = session.session.value.userId ?: throw ApiException(ApiException.NOT_SIGNED_IN)
+            api.call("profile.remove_photo", buildJsonObject { put("userid", userId) })
+        }
+        session.refreshProfile()
     }
 
     /** 1 = up, -1 = down, 0 = clear (sending the current vote again clears it, as on the site). */

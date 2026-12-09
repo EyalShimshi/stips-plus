@@ -22,6 +22,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -29,6 +30,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -106,6 +108,16 @@ class SwipeDrag internal constructor(
     var armed by mutableStateOf(false)
         private set
 
+    /**
+     * How far a hold past the line to the right has come, 0 to 1 (v0.27): an answer held there for a moment is added
+     * as another reply instead of replacing the reply. [SwipeHoldEffect] fills it; letting go starts it over.
+     */
+    var holdProgress by mutableFloatStateOf(0f)
+        internal set
+
+    /** The hold is done: letting go now runs the held action. */
+    val held: Boolean get() = holdProgress >= 1f
+
     internal var canRight = false
     internal var canLeft = false
 
@@ -128,6 +140,7 @@ class SwipeDrag internal constructor(
 
     internal suspend fun settle() {
         armed = false
+        holdProgress = 0f
         animate(offset, 0f, animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) { value, _ -> offset = value }
     }
 
@@ -174,9 +187,10 @@ fun rememberSwipeDrag(trigger: Dp = SWIPE_TRIGGER, max: Dp = SWIPE_MAX, resistan
 
 /**
  * Makes this the handle of [drag]: [onRight] runs on a swipe to the right (left to right, in Hebrew too) and [onLeft]
- * on one to the left. A side without an action doesn't move.
+ * on one to the left. A side without an action doesn't move. [onRightHeld] (v0.27) runs instead of [onRight] when the
+ * finger was held past the line until [SwipeHoldEffect] filled its ring.
  */
-fun Modifier.swipeToAct(drag: SwipeDrag, onRight: (() -> Unit)?, onLeft: (() -> Unit)?): Modifier {
+fun Modifier.swipeToAct(drag: SwipeDrag, onRight: (() -> Unit)?, onLeft: (() -> Unit)?, onRightHeld: (() -> Unit)? = null): Modifier {
     drag.canRight = onRight != null
     drag.canLeft = onLeft != null
     return draggable(
@@ -184,14 +198,40 @@ fun Modifier.swipeToAct(drag: SwipeDrag, onRight: (() -> Unit)?, onLeft: (() -> 
         orientation = Orientation.Horizontal,
         enabled = onRight != null || onLeft != null,
         onDragStopped = { velocity ->
+            val held = onRightHeld != null && drag.held && drag.offset > 0f
             when (drag.release(velocity)) {
-                SwipeSide.Right -> onRight?.invoke()
+                SwipeSide.Right -> if (held) onRightHeld?.invoke() else onRight?.invoke()
                 SwipeSide.Left -> onLeft?.invoke()
                 null -> Unit
             }
             drag.settle()
         },
     )
+}
+
+/** How long a swipe is held past the line to run its held action (v0.27): the owner's "like 2 seconds". */
+const val SWIPE_HOLD_MS = 2_000L
+
+/**
+ * Fills [drag]'s hold ring while it's pulled past the line to the right and [enabled] (v0.27), over [SWIPE_HOLD_MS]; the
+ * phone ticks when it's full. Moving back before the line, or letting go, empties it.
+ */
+@Composable
+fun SwipeHoldEffect(drag: SwipeDrag, enabled: Boolean) {
+    val haptics = LocalHapticFeedback.current
+    val holding by remember(drag, enabled) { derivedStateOf { enabled && drag.armed && drag.offset > 0f } }
+    LaunchedEffect(drag, holding) {
+        if (!holding) {
+            drag.holdProgress = 0f
+            return@LaunchedEffect
+        }
+        val start = withFrameMillis { it }
+        while (drag.holdProgress < 1f) {
+            val now = withFrameMillis { it }
+            drag.holdProgress = ((now - start).toFloat() / SWIPE_HOLD_MS).coerceIn(0f, 1f)
+        }
+        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+    }
 }
 
 /**

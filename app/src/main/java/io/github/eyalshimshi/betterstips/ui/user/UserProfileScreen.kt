@@ -64,6 +64,8 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -205,6 +207,7 @@ fun UserProfileScreen(
     var editingBio by rememberSaveable { mutableStateOf(false) }
     var promoOpen by rememberSaveable { mutableStateOf(false) }
     var photoOpen by rememberSaveable { mutableStateOf(false) }
+    var confirmRemovePhoto by rememberSaveable { mutableStateOf(false) }
     val showImages = LocalAppSettings.current.showImages
     val expert = LocalAppSettings.current.expertMode
     var detailsOpen by rememberSaveable { mutableStateOf(false) }
@@ -222,6 +225,7 @@ fun UserProfileScreen(
         ProfileMessage.Failed to stringResource(R.string.action_failed),
         ProfileMessage.PhotoUnreadable to stringResource(R.string.photo_unreadable),
         ProfileMessage.PhotoNotSaved to stringResource(R.string.photo_not_saved),
+        ProfileMessage.PhotoRemoved to stringResource(R.string.profile_photo_removed),
     )
     LaunchedEffect(state.message) {
         val message = state.message ?: return@LaunchedEffect
@@ -312,6 +316,7 @@ fun UserProfileScreen(
                             onStat = ::showChart,
                             onOpenPhoto = if (profile.avatar.fullPhotoUrl() != null && showImages) ({ photoOpen = true }) else null,
                             onPromo = if (isMe && state.page != null) ({ promoOpen = true }) else null,
+                            onRemovePhoto = if (isMe && !profile.photoStamp.isNullOrBlank()) ({ confirmRemovePhoto = true }) else null,
                         )
                     }
                     item(key = "credibility") { CredibilityCard(profile.points, onClick = { credibilityOpen = true }) }
@@ -418,6 +423,22 @@ fun UserProfileScreen(
     }
     // A new profile photo: which part shows, before it's sent (#46).
     state.cropping?.let { bitmap -> PhotoCropDialog(bitmap, onCancel = vm::cancelCrop, onConfirm = vm::uploadPhoto) }
+    // Removing the photo asks first, as the site does (v0.27).
+    if (confirmRemovePhoto) {
+        AlertDialog(
+            onDismissRequest = { confirmRemovePhoto = false },
+            title = { Text(stringResource(R.string.profile_remove_photo_title)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmRemovePhoto = false
+                        vm.removePhoto()
+                    },
+                ) { Text(stringResource(R.string.action_remove)) }
+            },
+            dismissButton = { TextButton(onClick = { confirmRemovePhoto = false }) { Text(stringResource(R.string.action_cancel)) } },
+        )
+    }
     if (editingBio) {
         BioDialog(
             initial = state.page?.bio.orEmpty(),
@@ -483,6 +504,7 @@ private fun ProfileHeader(
     onStat: (ChartAction) -> Unit,
     onOpenPhoto: (() -> Unit)?,
     onPromo: (() -> Unit)? = null,
+    onRemovePhoto: (() -> Unit)? = null,
 ) {
     // Stips gives some accounts a colored profile background (#8): a band behind the photo, as a cover.
     val band = profile.background.takeIf { it.size >= 2 }?.map { Color(it) }
@@ -510,6 +532,7 @@ private fun ProfileHeader(
             onOpenPhoto = onOpenPhoto,
             top = if (band != null) 40.dp else 8.dp,
             onPromo = onPromo,
+            onRemovePhoto = onRemovePhoto,
         )
     }
 }
@@ -528,6 +551,7 @@ private fun ProfileHeaderBody(
     onOpenPhoto: (() -> Unit)?,
     top: Dp,
     onPromo: (() -> Unit)? = null,
+    onRemovePhoto: (() -> Unit)? = null,
 ) {
     val online = onlineColor()
     Column(
@@ -568,19 +592,44 @@ private fun ProfileHeaderBody(
                     )
                 }
                 if (isMe) {
-                    FilledIconButton(
-                        onClick = onChangePhoto,
-                        enabled = !busy,
-                        modifier = Modifier
+                    // With a photo, a small menu: change it or remove it (v0.27); without one, straight to the picker.
+                    var photoMenu by remember { mutableStateOf(false) }
+                    Box(
+                        Modifier
                             .align(Alignment.BottomEnd)
-                            .offset(x = 4.dp, y = 4.dp)
-                            .size(34.dp),
+                            .offset(x = 4.dp, y = 4.dp),
                     ) {
-                        Icon(
-                            Icons.Outlined.PhotoCamera,
-                            contentDescription = stringResource(R.string.profile_change_photo),
-                            modifier = Modifier.size(18.dp),
-                        )
+                        FilledIconButton(
+                            onClick = { if (onRemovePhoto != null) photoMenu = true else onChangePhoto() },
+                            enabled = !busy,
+                            modifier = Modifier.size(34.dp),
+                        ) {
+                            Icon(
+                                Icons.Outlined.PhotoCamera,
+                                contentDescription = stringResource(R.string.profile_change_photo),
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                        DropdownMenu(expanded = photoMenu, onDismissRequest = { photoMenu = false }) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.profile_change_photo)) },
+                                leadingIcon = { Icon(Icons.Outlined.PhotoCamera, contentDescription = null) },
+                                onClick = {
+                                    photoMenu = false
+                                    onChangePhoto()
+                                },
+                            )
+                            if (onRemovePhoto != null) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.profile_remove_photo)) },
+                                    leadingIcon = { Icon(Icons.Outlined.Delete, contentDescription = null) },
+                                    onClick = {
+                                        photoMenu = false
+                                        onRemovePhoto()
+                                    },
+                                )
+                            }
+                        }
                     }
                 }
             }

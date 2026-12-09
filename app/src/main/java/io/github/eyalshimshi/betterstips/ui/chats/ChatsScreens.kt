@@ -65,6 +65,8 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.Flag
+import androidx.compose.material.icons.outlined.MarkChatRead
+import androidx.compose.material.icons.outlined.MarkChatUnread
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.AlertDialog
@@ -117,6 +119,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -182,6 +185,14 @@ import io.github.eyalshimshi.betterstips.data.Tutorials
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.ui.window.DialogProperties
+import io.github.eyalshimshi.betterstips.util.ChatExport
+import io.github.eyalshimshi.betterstips.util.MediaLinks
+import io.github.eyalshimshi.betterstips.ui.components.MediaLinkCard
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.text.KeyboardActions
@@ -290,8 +301,35 @@ fun ChatsScreen(onOpenConversation: (Long, String) -> Unit, onSignIn: () -> Unit
         val other = conversation.other.userId
         if (myId == null || other == null) null else ChatDrafts.preview(drafts[ChatDrafts.Key(myId, other)])
     }
+    // Chats marked unread by hand (v0.27): a dot by them; the menu marks them read again, or others unread.
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    val unreadMarks by container.chatUnreadMarks.marks.collectAsStateWithLifecycle()
+    val marked: Set<Long> = myId?.let { unreadMarks[it] }.orEmpty()
+    val failedText = stringResource(R.string.action_failed)
+    val markUnread: (Conversation) -> Unit = { conversation ->
+        val other = conversation.other.userId
+        if (myId != null && other != null) container.chatUnreadMarks.mark(myId, other, true)
+    }
+    val markRead: (Conversation) -> Unit = { conversation ->
+        val other = conversation.other.userId
+        if (myId != null && other != null) {
+            container.chatUnreadMarks.mark(myId, other, false)
+            if (conversation.unread > 0) {
+                vm.markedRead(other)
+                // Reading its first page marks it read on Stips, as opening it does.
+                scope.launch {
+                    try {
+                        container.markChatRead(other)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        snackbar.showSnackbar(failedText)
+                    }
+                }
+            }
+        }
+    }
     val pinFullText = stringResource(R.string.chat_pin_full, ChatRules.MAX_PINNED)
     val togglePin: (Conversation) -> Unit = { conversation ->
         if (!vm.togglePin(conversation)) scope.launch { snackbar.showSnackbar(pinFullText) }
@@ -359,7 +397,10 @@ fun ChatsScreen(onOpenConversation: (Long, String) -> Unit, onSignIn: () -> Unit
                                 me = me,
                                 pinned = conversation.other.userId in pinnedIds,
                                 draft = draftOf(conversation),
+                                markedUnread = conversation.other.userId in marked,
                                 onPin = { togglePin(conversation) },
+                                onMarkUnread = { markUnread(conversation) },
+                                onMarkRead = { markRead(conversation) },
                             ) { open(conversation) }
                         }
                     }
@@ -424,7 +465,10 @@ fun ChatsScreen(onOpenConversation: (Long, String) -> Unit, onSignIn: () -> Unit
                         me = me,
                         pinned = conversation.other.userId in pinnedIds,
                         draft = draftOf(conversation),
+                        markedUnread = conversation.other.userId in marked,
                         onPin = { togglePin(conversation) },
+                        onMarkUnread = { markUnread(conversation) },
+                        onMarkRead = { markRead(conversation) },
                     ) { open(conversation) }
                 }
                 // Older chats are on the next page, which loads by itself on the way here (v0.17, build 30).
@@ -640,7 +684,8 @@ private fun DmSettingsButton(onClick: () -> Unit) {
 /**
  * A chat in the list. Notes to self (#20) say so, with the bookmark, and never count as unread. A long press offers to
  * pin it on top, or unpin it ([onPin], #33); a pinned chat shows a pin by its time. A message being written there
- * ([draft], #57) shows in place of the last one, after "Draft:" in the accent color, as in WhatsApp.
+ * ([draft], #57) shows in place of the last one, after "Draft:" in the accent color, as in WhatsApp. The same menu marks
+ * it unread or read (v0.27): a chat marked unread by hand ([markedUnread]) shows a dot where a count would be.
  */
 @Composable
 private fun ConversationRow(
@@ -649,7 +694,10 @@ private fun ConversationRow(
     me: Author? = null,
     pinned: Boolean = false,
     draft: String? = null,
+    markedUnread: Boolean = false,
     onPin: (() -> Unit)? = null,
+    onMarkUnread: (() -> Unit)? = null,
+    onMarkRead: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     // The message itself, not the carets it opens with (v0.17, build 30).
@@ -677,6 +725,11 @@ private fun ConversationRow(
     val pinLabel = stringResource(if (pinned) R.string.chat_unpin else R.string.chat_pin)
     val optionsLabel = stringResource(R.string.chat_options)
     val unread = conversation.unread > 0 && !notes
+    val dot = markedUnread && !unread && !notes
+    // Unread (Stips' count or the mark): "Mark as read"; otherwise "Mark as unread". Never for notes to self.
+    val readAction = if (unread || dot) onMarkRead else onMarkUnread
+    val readLabel = stringResource(if (unread || dot) R.string.chat_mark_read else R.string.chat_mark_unread)
+    val hasMenu = onPin != null || (readAction != null && !notes)
     Box {
         ListItem(
             headlineContent = {
@@ -689,7 +742,7 @@ private fun ConversationRow(
             trailingContent = {
                 Column(horizontalAlignment = Alignment.End) {
                     Text(time, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (unread || pinned) {
+                    if (unread || pinned || dot) {
                         Spacer(Modifier.size(4.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                             if (pinned) {
@@ -701,6 +754,10 @@ private fun ConversationRow(
                                 )
                             }
                             if (unread) Badge { Text(conversation.unread.toString()) }
+                            if (dot) {
+                                val markedLabel = stringResource(R.string.chat_marked_unread)
+                                Badge(Modifier.size(10.dp).semantics { contentDescription = markedLabel })
+                            }
                         }
                     }
                 }
@@ -709,30 +766,50 @@ private fun ConversationRow(
             modifier = Modifier
                 .combinedClickable(
                     onClick = onClick,
-                    onLongClickLabel = if (onPin != null) optionsLabel else null,
-                    onLongClick = if (onPin != null) ({ menuOpen = true }) else null,
+                    onLongClickLabel = if (hasMenu) optionsLabel else null,
+                    onLongClick = if (hasMenu) ({ menuOpen = true }) else null,
                 )
                 .semantics {
-                    if (onPin != null) {
-                        customActions = listOf(
+                    customActions = listOfNotNull(
+                        onPin?.let { pin ->
                             CustomAccessibilityAction(pinLabel) {
-                                onPin()
+                                pin()
                                 true
-                            },
-                        )
-                    }
+                            }
+                        },
+                        readAction?.takeIf { !notes }?.let { action ->
+                            CustomAccessibilityAction(readLabel) {
+                                action()
+                                true
+                            }
+                        },
+                    )
                 },
         )
-        if (onPin != null) {
+        if (hasMenu) {
             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                DropdownMenuItem(
-                    text = { Text(pinLabel) },
-                    leadingIcon = { Icon(if (pinned) Icons.Outlined.PushPin else Icons.Filled.PushPin, contentDescription = null) },
-                    onClick = {
-                        menuOpen = false
-                        onPin()
-                    },
-                )
+                if (onPin != null) {
+                    DropdownMenuItem(
+                        text = { Text(pinLabel) },
+                        leadingIcon = { Icon(if (pinned) Icons.Outlined.PushPin else Icons.Filled.PushPin, contentDescription = null) },
+                        onClick = {
+                            menuOpen = false
+                            onPin()
+                        },
+                    )
+                }
+                if (readAction != null && !notes) {
+                    DropdownMenuItem(
+                        text = { Text(readLabel) },
+                        leadingIcon = {
+                            Icon(if (unread || dot) Icons.Outlined.MarkChatRead else Icons.Outlined.MarkChatUnread, contentDescription = null)
+                        },
+                        onClick = {
+                            menuOpen = false
+                            readAction()
+                        },
+                    )
+                }
             }
         }
     }
@@ -826,8 +903,23 @@ fun ConversationScreen(userId: Long, name: String, onBack: () -> Unit, onForward
         snackbar.showSnackbar(if (notice == ChatNotice.Reported) reportedText else failedText)
         vm.consumeNotice()
     }
-    // Open, so this chat's phone notification has done its job (v0.11).
-    LaunchedEffect(userId) { Notifier.clearChat(context, userId) }
+    // "Export chat" (v0.27): once the whole chat is in, it's written as a text file, as WhatsApp's, and shared.
+    val sessionStore = LocalAppContainer.current.session
+    val exportName = if (notes) stringResource(R.string.chat_export_notes_file) else stringResource(R.string.chat_export_file, title)
+    LaunchedEffect(state.exportReady) {
+        val messages = state.exportReady ?: return@LaunchedEffect
+        val me = sessionStore.session.value.profile?.nickname?.takeIf { it.isNotBlank() } ?: youText
+        val text = withContext(Dispatchers.Default) { ChatExport.text(messages, myId, me, title, ZoneId.systemDefault()) }
+        val uri = ChatExportFile.write(context, ChatExport.fileName(exportName), text)
+        val shared = uri != null && ChatExportFile.share(context, uri, exportName)
+        vm.exportHandled(failed = !shared)
+    }
+    // Open, so this chat's phone notification has done its job (v0.11), and so has a mark made by hand (v0.27).
+    val unreadMarks = LocalAppContainer.current.chatUnreadMarks
+    LaunchedEffect(userId) {
+        Notifier.clearChat(context, userId)
+        vm.myUserId?.let { unreadMarks.mark(it, userId, false) }
+    }
 
     // New messages every 3 s while the chat is on screen, slower after failures; their status about once a minute (#6).
     LaunchedEffect(vm, lifecycleOwner) {
@@ -918,29 +1010,40 @@ fun ConversationScreen(userId: Long, name: String, onBack: () -> Unit, onForward
                 navigationIcon = { BackButton(onBack) },
                 actions = {
                     DmSettingsButton { dmSettings = true }
-                    // Nobody to report or block in notes to self (#20).
-                    if (!notes) Box {
+                    Box {
                         IconButton(onClick = { menuOpen = true }) {
                             Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.more_actions))
                         }
                         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                             DropdownMenuItem(
-                                text = { Text(stringResource(R.string.chat_report, title)) },
-                                leadingIcon = { Icon(Icons.Outlined.Flag, contentDescription = null) },
+                                text = { Text(stringResource(R.string.chat_export)) },
+                                leadingIcon = { Icon(Icons.Outlined.Description, contentDescription = null) },
+                                enabled = state.exportLoaded == null && state.exportReady == null,
                                 onClick = {
                                     menuOpen = false
-                                    reporting = true
+                                    vm.exportChat()
                                 },
                             )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(if (state.blocked) R.string.chat_unblock else R.string.chat_block)) },
-                                leadingIcon = { Icon(Icons.Outlined.Block, contentDescription = null) },
-                                enabled = !state.blockBusy,
-                                onClick = {
-                                    menuOpen = false
-                                    if (state.blocked) vm.setBlocked(false) else confirmingBlock = true
-                                },
-                            )
+                            // Nobody to report or block in notes to self (#20).
+                            if (!notes) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.chat_report, title)) },
+                                    leadingIcon = { Icon(Icons.Outlined.Flag, contentDescription = null) },
+                                    onClick = {
+                                        menuOpen = false
+                                        reporting = true
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(if (state.blocked) R.string.chat_unblock else R.string.chat_block)) },
+                                    leadingIcon = { Icon(Icons.Outlined.Block, contentDescription = null) },
+                                    enabled = !state.blockBusy,
+                                    onClick = {
+                                        menuOpen = false
+                                        if (state.blocked) vm.setBlocked(false) else confirmingBlock = true
+                                    },
+                                )
+                            }
                         }
                     }
                 },
@@ -1102,6 +1205,23 @@ fun ConversationScreen(userId: Long, name: String, onBack: () -> Unit, onForward
         )
     }
     if (dmSettings) ChatSettingsSheet(onDismiss = { dmSettings = false })
+    // "Export chat" (v0.27): the whole chat loads with its count showing; back cancels it.
+    state.exportLoaded?.let { loaded ->
+        AlertDialog(
+            onDismissRequest = vm::cancelExport,
+            properties = DialogProperties(dismissOnClickOutside = false),
+            icon = { Icon(Icons.Outlined.Description, contentDescription = null) },
+            title = { Text(stringResource(R.string.chat_export_title)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Text(stringResource(R.string.chat_export_loading, loaded))
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = vm::cancelExport) { Text(stringResource(R.string.action_cancel)) } },
+        )
+    }
 }
 
 /** The round ↓ button while reading earlier messages, with how many of theirs arrived meanwhile. */
@@ -1449,6 +1569,8 @@ private fun Bubble(
     }
     // A Stips question or profile link shows as a card; on a line of its own, the card takes its place (v0.18).
     val shown = remember(reply, message.text) { ChatLinks.read(reply?.body ?: message.text) }
+    // Without one, a YouTube or Spotify link shows its card above the words, the link staying in them (v0.27).
+    val media = remember(shown) { if (shown.target == null) MediaLinks.first(shown.body) else null }
     val bodyTargets = remember(inBody, shown) {
         inBody.mapNotNull { target -> ChatLinks.shift(target.range, shown.removed)?.let { TextTarget(it, target.id) } }
     }
@@ -1522,6 +1644,7 @@ private fun Bubble(
                         )
                     }
                     shown.target?.let { ChatLinkCard(it, content, openMenu) }
+                    media?.let { MediaLinkCard(it, content = content, onLongClick = openMenu) }
                     // A Vocaroo recording plays in the bubble, right below the line with its link (v0.26).
                     if (shown.body.isNotBlank() || shown.target == null) {
                         TextWithVoiceNotes(

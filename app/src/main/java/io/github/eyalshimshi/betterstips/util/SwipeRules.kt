@@ -35,13 +35,14 @@ object SwipeRules {
     /**
      * Whether [action] applies to a question: reporting and hiding are for other people's questions, and hiding
      * everything from someone, or replying to them in private (v0.18), needs to know who asked (not anonymous, and not
-     * [me]).
+     * [me]). Its edit history (v0.27) is for [edited] questions, as answers' is.
      */
-    fun questionAvailable(action: QuestionSwipe, isOwner: Boolean, authorId: Long?, anonymous: Boolean, me: Long?): Boolean =
+    fun questionAvailable(action: QuestionSwipe, isOwner: Boolean, authorId: Long?, anonymous: Boolean, me: Long?, edited: Boolean = true): Boolean =
         when (action) {
             QuestionSwipe.None -> false
             QuestionSwipe.Report, QuestionSwipe.Hide -> !isOwner
             QuestionSwipe.HideUser, QuestionSwipe.PrivateReply -> canMessage(isOwner, authorId, anonymous, me)
+            QuestionSwipe.History -> edited
             else -> true
         }
 

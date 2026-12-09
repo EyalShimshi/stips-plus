@@ -102,6 +102,11 @@
             android:name=".notify.NotificationAlarmReceiver"
             android:exported="false" />
 
+        <!-- Reply and Mark as read on a chat's notification (v0.27); only the app's own notifications call it. -->
+        <receiver
+            android:name=".notify.ChatActionReceiver"
+            android:exported="false" />
+
         <!-- The "Hot right now" home-screen widget (D-51). -->
         <receiver
             android:name=".widget.HotWidgetReceiver"
@@ -131,8 +136,9 @@
         </receiver>
 
         <!--
-          Copying or sharing a picture from the viewer (v0.23, #43): the app picked reads just that picture, written
-          to the cache's "shared" folder (@xml/shared_files). Pictures only; no installing (D-145, D-160).
+          Copying or sharing a picture from the viewer (v0.23, #43), and a chat exported as text (v0.27): the app picked
+          reads just that file, written to the cache's "shared" folder (@xml/shared_files). Pictures and plain text
+          only; no installing (D-145, D-160).
         -->
         <provider
             android:name="androidx.core.content.FileProvider"

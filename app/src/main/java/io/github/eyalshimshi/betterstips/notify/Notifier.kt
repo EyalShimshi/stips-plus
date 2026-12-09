@@ -20,6 +20,11 @@ import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
@@ -27,20 +32,29 @@ import android.os.SystemClock
 import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.Person
+import androidx.core.app.RemoteInput
 import androidx.core.content.ContextCompat
+import androidx.core.graphics.drawable.IconCompat
+import androidx.core.graphics.drawable.toBitmap
+import coil.request.ImageRequest
+import coil.request.SuccessResult
 import io.github.eyalshimshi.betterstips.AppContainer
 import io.github.eyalshimshi.betterstips.MainActivity
 import io.github.eyalshimshi.betterstips.R
 import io.github.eyalshimshi.betterstips.StipsApp
 import io.github.eyalshimshi.betterstips.data.AppSettings
+import io.github.eyalshimshi.betterstips.data.ChatDraft
 import io.github.eyalshimshi.betterstips.data.api.ApiException
 import io.github.eyalshimshi.betterstips.data.api.RateGuard
+import io.github.eyalshimshi.betterstips.data.model.Author
 import io.github.eyalshimshi.betterstips.data.model.Conversation
 import io.github.eyalshimshi.betterstips.data.model.NotificationTarget
 import io.github.eyalshimshi.betterstips.data.model.QuestionFocus
 import io.github.eyalshimshi.betterstips.data.model.SITE_URL
 import io.github.eyalshimshi.betterstips.data.model.StipsNotification
 import io.github.eyalshimshi.betterstips.diag.NetLog
+import io.github.eyalshimshi.betterstips.ui.lock.DeviceAuth
 import io.github.eyalshimshi.betterstips.util.JumpRules
 import io.github.eyalshimshi.betterstips.util.NotificationCategories
 import io.github.eyalshimshi.betterstips.util.NotificationKinds
@@ -149,6 +163,17 @@ object Notifier {
 
     /** A flower's phone notification in Stips' flower red (v0.18, #27), as `FlowerColors.Petal`. */
     private val FLOWER_COLOR = 0xFFEF5350.toInt()
+
+    /** Reply and Mark as read on a chat's notification (v0.27), handled by [ChatActionReceiver]. */
+    const val ACTION_REPLY = "io.github.eyalshimshi.betterstips.action.CHAT_REPLY"
+    const val ACTION_MARK_READ = "io.github.eyalshimshi.betterstips.action.CHAT_MARK_READ"
+    const val EXTRA_CHAT_USER = "io.github.eyalshimshi.betterstips.extra.CHAT_USER"
+    const val EXTRA_CHAT_NAME = "io.github.eyalshimshi.betterstips.extra.CHAT_NAME"
+    const val KEY_REPLY_TEXT = "io.github.eyalshimshi.betterstips.extra.REPLY_TEXT"
+
+    /** The sender's photo on a chat's notification, in px (v0.27): Stips' 200 px copy, drawn as a circle. */
+    private const val SENDER_PHOTO_PX = 192
+    private const val SENDER_PHOTO_TIMEOUT_MS = 2_500L
 
     enum class Trigger { Job, Alarm, User }
 
@@ -491,7 +516,7 @@ object Notifier {
             if (chats != null) {
                 val pick = NotifyRules.pickChats(chats, NotifyRules.decode(chatsKnown), first = chatsKnown == null)
                 pick.read.forEach { cancel(context, TAG_CHAT, it.toInt()) }
-                pick.post.forEach { postChat(context, it) }
+                pick.post.forEach { postChat(context, container, it) }
                 posted += pick.post.size
                 prefs.edit().putString(KEY_CHATS, NotifyRules.encode(pick.known)).putLong(KEY_CHATS_AT, now).apply()
             } else if (lastUnread != null && counts.messages > lastUnread) {
@@ -554,8 +579,12 @@ object Notifier {
         show(context, tag, id, builder)
     }
 
-    /** One chat: who wrote and their last message; a tap opens the chat. */
-    private fun postChat(context: Context, chat: Conversation) {
+    /**
+     * One chat: who wrote, with their photo (v0.27), and their last message, as a conversation; a tap opens the chat,
+     * and Reply and Mark as read answer from the shade (v0.27). With the chats lock on, those two ask for the phone to be
+     * unlocked first (Android 12 and later; before that they're left out).
+     */
+    private suspend fun postChat(context: Context, container: AppContainer, chat: Conversation) {
         val userId = chat.other.userId ?: return
         val name = chat.other.nickname
         val intent = Intent(context, MainActivity::class.java).apply {
@@ -565,20 +594,164 @@ object Notifier {
         }
         val open = PendingIntent.getActivity(context, userId.toInt(), intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val text = ReplyRefs.preview(chat.lastMessage)
+        val photo = if (container.settings.settings.value.showImages) senderPhoto(context, container, chat.other) else null
+        val sender = Person.Builder()
+            .setName(name)
+            .setKey("stips:$userId")
+            .apply { photo?.let { setIcon(IconCompat.createWithBitmap(it)) } }
+            .build()
+        val me = Person.Builder().setName(context.getString(R.string.chat_you)).build()
+        val style = NotificationCompat.MessagingStyle(me)
+            .addMessage(text, chat.time?.toEpochMilli() ?: System.currentTimeMillis(), sender)
         val builder = NotificationCompat.Builder(context, CHANNEL_MESSAGES)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(name)
             .setContentText(text)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setStyle(style)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setNumber(chat.unread)
             .setContentIntent(open)
             .setAutoCancel(true)
+        photo?.let { builder.setLargeIcon(it) }
+        chatActions(context, container, userId, name).forEach { builder.addAction(it) }
         chat.time?.let { builder.setWhen(it.toEpochMilli()).setShowWhen(true) }
         show(context, TAG_CHAT, userId.toInt(), builder)
         // The chats speak for themselves now.
         cancel(context, TAG_CHATS, MESSAGES_ID)
+    }
+
+    /** The sender's photo, cut as a circle (v0.27), from the app's image cache or Stips' CDN; null without one. */
+    private suspend fun senderPhoto(context: Context, container: AppContainer, author: Author): Bitmap? {
+        val url = author.avatarUrl(large = true) ?: return null
+        return try {
+            val request = ImageRequest.Builder(context).data(url).size(SENDER_PHOTO_PX).allowHardware(false).build()
+            // A slow photo never holds the message back: it's posted without one.
+            val result = withTimeoutOrNull(SENDER_PHOTO_TIMEOUT_MS) { container.imageLoader.execute(request) }
+            val drawable = (result as? SuccessResult)?.drawable ?: return null
+            circle(drawable.toBitmap(SENDER_PHOTO_PX, SENDER_PHOTO_PX, Bitmap.Config.ARGB_8888))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    private fun circle(source: Bitmap): Bitmap {
+        val side = minOf(source.width, source.height)
+        val out = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        Canvas(out).apply {
+            drawCircle(side / 2f, side / 2f, side / 2f, paint)
+            paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_IN)
+            drawBitmap(source, ((side - source.width) / 2).toFloat(), ((side - source.height) / 2).toFloat(), paint)
+        }
+        return out
+    }
+
+    /** Reply (typed right in the shade) and Mark as read, for the chat with [userId] (v0.27). */
+    private fun chatActions(context: Context, container: AppContainer, userId: Long, name: String): List<NotificationCompat.Action> {
+        val locked = container.settings.settings.value.chatLock && DeviceAuth.available(context)
+        if (locked && Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return emptyList()
+        val mutable = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
+        val reply = PendingIntent.getBroadcast(
+            context,
+            userId.toInt(),
+            chatActionIntent(context, ACTION_REPLY, userId, name),
+            PendingIntent.FLAG_UPDATE_CURRENT or mutable,
+        )
+        val read = PendingIntent.getBroadcast(
+            context,
+            userId.toInt(),
+            chatActionIntent(context, ACTION_MARK_READ, userId, name),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val input = RemoteInput.Builder(KEY_REPLY_TEXT).setLabel(context.getString(R.string.message_hint)).build()
+        return listOf(
+            NotificationCompat.Action.Builder(R.drawable.ic_reply, context.getString(R.string.action_reply), reply)
+                .addRemoteInput(input)
+                .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY)
+                .setShowsUserInterface(false)
+                .setAuthenticationRequired(locked)
+                .build(),
+            NotificationCompat.Action.Builder(R.drawable.ic_done, context.getString(R.string.chat_mark_read), read)
+                .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_MARK_AS_READ)
+                .setShowsUserInterface(false)
+                .setAuthenticationRequired(locked)
+                .build(),
+        )
+    }
+
+    private fun chatActionIntent(context: Context, action: String, userId: Long, name: String): Intent =
+        Intent(context, ChatActionReceiver::class.java).apply {
+            this.action = action
+            // Each chat its own intent, so one chat's reply never lands in another's.
+            data = Uri.parse("stipsplus://chat/$userId")
+            putExtra(EXTRA_CHAT_USER, userId)
+            putExtra(EXTRA_CHAT_NAME, name)
+        }
+
+    /**
+     * Reply on a chat's notification (v0.27): [text] goes as a message, as the chat's box would send it; then the chat
+     * is read, and its notification goes. When it can't be sent, it's kept as the chat's draft, and the notification
+     * says so.
+     */
+    suspend fun reply(context: Context, container: AppContainer, userId: Long, name: String, text: String?) {
+        val message = text?.trim().orEmpty()
+        if (message.isEmpty()) {
+            cancel(context, TAG_CHAT, userId.toInt())
+            return
+        }
+        try {
+            container.repository.sendMessage(userId, message)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            NetLog.event("notifications", "a reply from a notification wasn't sent: ${e.javaClass.simpleName}")
+            container.session.session.value.userId?.let { account ->
+                val kept = container.chatDrafts.get(account, userId)
+                val draft = if (kept == null || kept.text.isBlank()) ChatDraft(message) else kept.copy(text = kept.text.trimEnd() + "\n" + message)
+                container.chatDrafts.set(account, userId, draft)
+            }
+            postReplyFailed(context, userId, name)
+            return
+        }
+        cancel(context, TAG_CHAT, userId.toInt())
+        markRead(context, container, userId)
+    }
+
+    /** Mark as read on a chat's notification (v0.27): the notification goes at once, and Stips is told. */
+    suspend fun markRead(context: Context, container: AppContainer, userId: Long) {
+        cancel(context, TAG_CHAT, userId.toInt())
+        try {
+            container.markChatRead(userId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Still unread on Stips: the next check shows it again.
+            NetLog.event("notifications", "a chat wasn't marked read: ${e.javaClass.simpleName}")
+        }
+    }
+
+    /** A reply from the shade wasn't sent (v0.27): it's the chat's draft now; a tap opens the chat with it. */
+    private fun postReplyFailed(context: Context, userId: Long, name: String) {
+        val intent = Intent(context, MainActivity::class.java).apply {
+            action = Shortcuts.ACTION_CHAT
+            data = Uri.parse(Shortcuts.chatUri(userId, name))
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
+        val open = PendingIntent.getActivity(context, userId.toInt(), intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val text = context.getString(R.string.notification_reply_failed)
+        val builder = NotificationCompat.Builder(context, CHANNEL_MESSAGES)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(name)
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setCategory(NotificationCompat.CATEGORY_ERROR)
+            .setOnlyAlertOnce(true)
+            .setContentIntent(open)
+            .setAutoCancel(true)
+        show(context, TAG_CHAT, userId.toInt(), builder)
     }
 
     /** When the chats list couldn't be read: how many messages are unread. */
@@ -761,6 +934,34 @@ class NotificationAlarmReceiver : BroadcastReceiver() {
                 withTimeoutOrNull(ALARM_BUDGET_MS) { Notifier.run(app, container, Notifier.Trigger.Alarm) }
             } finally {
                 Notifier.rearm(app, container)
+                pending.finish()
+            }
+        }
+    }
+}
+
+/** How long Reply or Mark as read on a notification may take (v0.27): a background broadcast has about a minute. */
+private const val CHAT_ACTION_BUDGET_MS = 30_000L
+
+/** Reply and Mark as read on a chat's notification (v0.27); only the app's own notifications reach it. */
+class ChatActionReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val userId = intent.getLongExtra(Notifier.EXTRA_CHAT_USER, 0L).takeIf { it > 0L } ?: return
+        val app = context.applicationContext as? StipsApp ?: return
+        val container = app.container
+        val action = intent.action
+        val name = intent.getStringExtra(Notifier.EXTRA_CHAT_NAME).orEmpty()
+        val text = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(Notifier.KEY_REPLY_TEXT)?.toString()
+        val pending = goAsync()
+        container.appScope.launch {
+            try {
+                withTimeoutOrNull(CHAT_ACTION_BUDGET_MS) {
+                    when (action) {
+                        Notifier.ACTION_REPLY -> Notifier.reply(app, container, userId, name, text)
+                        Notifier.ACTION_MARK_READ -> Notifier.markRead(app, container, userId)
+                    }
+                }
+            } finally {
                 pending.finish()
             }
         }

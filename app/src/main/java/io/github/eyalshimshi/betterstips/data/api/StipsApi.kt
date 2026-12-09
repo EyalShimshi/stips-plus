@@ -9,7 +9,6 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -79,12 +78,15 @@ class StipsApi(private val client: OkHttpClient) {
         }
     }
 
-    /** Multipart upload (the profile photo). Returns the raw response; the upload script doesn't use the envelope. */
+    /**
+     * Multipart upload (the profile photo). Returns the raw response; the upload script doesn't use the envelope. The
+     * body is written as browsers write it: OkHttp's MultipartBody adds a Content-Length inside the part, and Stips'
+     * upload script answers that with HTTP 500 (measured, v0.27), so no photo from Stips+ could ever be saved.
+     */
     suspend fun upload(url: String, fileName: String, bytes: ByteArray, mediaType: String): String = withContext(Dispatchers.IO) {
-        val body = MultipartBody.Builder()
-            .setType(MultipartBody.FORM)
-            .addFormDataPart("file", fileName, bytes.toRequestBody(mediaType.toMediaType()))
-            .build()
+        val boundary = "----StipsPlus" + java.util.UUID.randomUUID().toString().replace("-", "")
+        val body = multipartBody(boundary, "file", fileName, mediaType, bytes)
+            .toRequestBody("multipart/form-data; boundary=$boundary".toMediaType())
         pace("upload")
         val sentAt = System.currentTimeMillis()
         val text = execute(siteRequest(url).post(body).tag(ApiTag::class.java, ApiTag("upload")).build())
@@ -123,6 +125,18 @@ class StipsApi(private val client: OkHttpClient) {
 
         /** A request to Stips, with the site's Referer. */
         fun siteRequest(url: String): Request.Builder = Request.Builder().url(url).header("Referer", SITE_REFERER)
+
+        /**
+         * One file as a multipart form, as browsers send it: the part says its name, file name and type, and nothing
+         * else (no Content-Length, which Stips' upload script fails on). Pure.
+         */
+        fun multipartBody(boundary: String, field: String, fileName: String, mediaType: String, bytes: ByteArray): ByteArray {
+            val head = "--$boundary\r\n" +
+                "Content-Disposition: form-data; name=\"$field\"; filename=\"$fileName\"\r\n" +
+                "Content-Type: $mediaType\r\n\r\n"
+            val tail = "\r\n--$boundary--\r\n"
+            return head.toByteArray(Charsets.UTF_8) + bytes + tail.toByteArray(Charsets.UTF_8)
+        }
 
         /** Stips' error code when one address sends too much (`IP_RATE_LIMIT`, measured in #5). */
         private const val RATE_LIMIT_CODE = "RATE_LIMIT"

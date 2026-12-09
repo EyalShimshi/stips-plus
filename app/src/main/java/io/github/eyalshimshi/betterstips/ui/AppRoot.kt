@@ -124,6 +124,7 @@ import io.github.eyalshimshi.betterstips.ui.components.LocalTabReselects
 import io.github.eyalshimshi.betterstips.ui.components.LocalTabRefreshes
 import io.github.eyalshimshi.betterstips.ui.components.TabRefreshes
 import io.github.eyalshimshi.betterstips.ui.components.LocalUnreadCounts
+import io.github.eyalshimshi.betterstips.ui.components.openInApp
 import io.github.eyalshimshi.betterstips.ui.components.openInBrowser
 import io.github.eyalshimshi.betterstips.ui.feed.HotScreen
 import io.github.eyalshimshi.betterstips.ui.feed.MyListScreen
@@ -165,6 +166,7 @@ import io.github.eyalshimshi.betterstips.util.DeepLink
 import io.github.eyalshimshi.betterstips.util.ImageLinks
 import io.github.eyalshimshi.betterstips.util.JumpRules
 import io.github.eyalshimshi.betterstips.util.Links
+import io.github.eyalshimshi.betterstips.util.MediaLinks
 import io.github.eyalshimshi.betterstips.util.PrivacyRules
 import io.github.eyalshimshi.betterstips.util.Shortcuts
 import io.github.eyalshimshi.betterstips.util.TagFeedRules
@@ -455,7 +457,8 @@ fun AppRoot(pendingLink: DeepLink?, onLinkHandled: () -> Unit) {
     LaunchedEffect(backStack?.id) { container.voicePlayer.screenShown(backStack?.id) }
 
     // Stips links inside the app (questions, profiles, chats, shared feeds) open here; picture links open in the viewer
-    // (#15); a Vocaroo link plays in its row when one is on screen (v0.25); everything else goes to the browser.
+    // (#15); a Vocaroo link plays in its row when one is on screen (v0.25); YouTube and Spotify open in their apps
+    // (v0.27); everything else goes to the browser.
     val imageLink = remember { mutableStateOf<ImageLinks.Source?>(null) }
     val uriHandler = remember(navController) {
         object : UriHandler {
@@ -466,6 +469,7 @@ fun AppRoot(pendingLink: DeepLink?, onLinkHandled: () -> Unit) {
                 when {
                     link != null -> openLink(navController, link)
                     image != null -> imageLink.value = image
+                    MediaLinks.classify(uri) != null -> openInApp(context, uri)
                     else -> openInBrowser(context, uri)
                 }
             }
@@ -511,12 +515,16 @@ fun AppRoot(pendingLink: DeepLink?, onLinkHandled: () -> Unit) {
                             enter = if (animate) expandVertically(expandFrom = Alignment.Top) + fadeIn() else EnterTransition.None,
                             exit = if (animate) shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut() else ExitTransition.None,
                         ) {
+                            // A chat marked unread by hand (v0.27) puts a dot on Chats when there's no count.
+                            val unreadMarks by container.chatUnreadMarks.marks.collectAsStateWithLifecycle()
+                            val chatsMarked = session.userId?.let { unreadMarks[it]?.isNotEmpty() } == true
                             BottomBar(
                                 navController,
                                 route,
                                 counts,
                                 onReselect = { tabReselects.tryEmit(it) },
                                 onEnter = { if (it in REFRESHED_TABS) tabRefreshes.request(it) },
+                                chatsMarked = chatsMarked,
                             )
                         }
                     }
@@ -716,11 +724,13 @@ private fun BottomBar(
     counts: UnreadCounts,
     onReselect: (String) -> Unit,
     onEnter: (String) -> Unit,
+    chatsMarked: Boolean = false,
 ) {
     NavigationBar {
         tabs.forEach { tab ->
             val selected = route == tab.route
             val unread = if (tab.route == Routes.CHATS) counts.messages else 0
+            val dot = tab.route == Routes.CHATS && unread <= 0 && chatsMarked
             NavigationBarItem(
                 selected = selected,
                 // The bar shows only on the tabs' own screens, so the open tab is at its top level: back to its top.
@@ -735,7 +745,11 @@ private fun BottomBar(
                 icon = {
                     BadgedBox(
                         badge = {
-                            if (unread > 0) Badge { Text(if (unread > 99) "99+" else unread.toString()) }
+                            if (unread > 0) {
+                                Badge { Text(if (unread > 99) "99+" else unread.toString()) }
+                            } else if (dot) {
+                                Badge()
+                            }
                         },
                     ) {
                         Icon(if (selected) tab.selectedIcon else tab.icon, contentDescription = null)

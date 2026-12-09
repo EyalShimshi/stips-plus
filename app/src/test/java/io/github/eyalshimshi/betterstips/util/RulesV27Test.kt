@@ -1,10 +1,22 @@
 package io.github.eyalshimshi.betterstips.util
 
+import io.github.eyalshimshi.betterstips.data.AnswerDraft
+import io.github.eyalshimshi.betterstips.data.AnswerDrafts
 import io.github.eyalshimshi.betterstips.data.ChatDraft
 import io.github.eyalshimshi.betterstips.data.ChatDrafts
+import io.github.eyalshimshi.betterstips.data.ChatUnreadMarks
+import io.github.eyalshimshi.betterstips.data.QuestionSwipe
+import io.github.eyalshimshi.betterstips.data.ReplyTargets
+import io.github.eyalshimshi.betterstips.data.api.StipsApi
 import io.github.eyalshimshi.betterstips.data.model.Answer
+import io.github.eyalshimshi.betterstips.data.model.AnswerLink
 import io.github.eyalshimshi.betterstips.data.model.Author
+import io.github.eyalshimshi.betterstips.data.model.ChatMessage
+import io.github.eyalshimshi.betterstips.data.model.Question
+import io.github.eyalshimshi.betterstips.data.parse.Parsers
 import io.github.eyalshimshi.betterstips.ui.question.AnswerReplies
+import kotlinx.serialization.json.Json
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -12,8 +24,14 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
+import java.time.Instant
+import java.time.ZoneId
 
-/** v0.27 (D-195 to D-197): replying while editing an answer (#56), drafts in chats (#57), and carets in quotes as text. */
+/**
+ * v0.27: replying while editing an answer (#56), drafts in chats (#57) and carets in quotes as text (D-195 to D-197);
+ * then the profile photo, a question's edit history, answer drafts, two easy replies, notification actions, chats
+ * marked unread, exporting a chat, and YouTube, Spotify and Pinterest links (D-199 to D-206).
+ */
 class RulesV27Test {
     private fun source(path: String): File = listOf(File("src/main/$path"), File("app/src/main/$path")).first { it.exists() }
 
@@ -98,5 +116,270 @@ class RulesV27Test {
         assertEquals(listOf(3), resolved.targets)
         assertEquals(1, resolved.inBody.size)
         assertEquals("a reply goes above it", "^^\n\"^\" x", ReplyRefs.withReply("\"^\" x", 2))
+    }
+
+    // --- The profile photo (D-199): Stips' upload script fails on a part's Content-Length ---
+
+    @Test
+    fun photoUpload_writtenAsBrowsersWriteIt() {
+        val bytes = byteArrayOf(1, 2, 3)
+        val head = "------StipsPlusab\r\n" +
+            "Content-Disposition: form-data; name=\"file\"; filename=\"photo.jpg\"\r\n" +
+            "Content-Type: image/jpeg\r\n\r\n"
+        val tail = "\r\n------StipsPlusab--\r\n"
+        val body = StipsApi.multipartBody("----StipsPlusab", "file", "photo.jpg", "image/jpeg", bytes)
+        assertArrayEquals(head.toByteArray() + bytes + tail.toByteArray(), body)
+        val api = source("java/io/github/eyalshimshi/betterstips/data/api/StipsApi.kt").readText()
+        assertFalse("OkHttp's multipart writes the part's Content-Length (HTTP 500)", api.contains("import okhttp3.MultipartBody"))
+    }
+
+    // --- A question's edit history (D-200) ---
+
+    private val questionRevisions = Parsers.questionRevisions(
+        Parsers.envelope(
+            """{"status":"ok","data":[""" +
+                """{"objType":"omniobj_revision","data":{"id":3,"editor":"moderator","jsonstring":"{\"q\":\"Second title\",\"text_content\":\"words &amp; more\",\"tagslist\":[\"a\",\"b\"],\"q_link\":\"\"}"},"extra":{"hebrew_time":"לפני שעה"}},""" +
+                """{"objType":"omniobj_revision","data":{"id":2,"editor":"owner","jsonstring":"{\"q\":\"First title\",\"q_link\":\"https://a.example\"}"}},""" +
+                """{"objType":"omniobj_revision","data":{"id":1,"jsonstring":"not json"}}""" +
+                """]}""",
+        ),
+    )
+
+    @Test
+    fun questionHistory_readFromStips() {
+        assertEquals(3, questionRevisions.size)
+        val newest = questionRevisions[0]
+        assertEquals("Second title", newest.title)
+        assertEquals("decoded once", "words & more", newest.body)
+        assertEquals(listOf("a", "b"), newest.topics)
+        assertEquals("no link then", "", newest.link)
+        assertEquals("moderator", newest.editor)
+        assertEquals("לפני שעה", newest.timeText)
+        assertNull("the edit didn't keep the words", questionRevisions[1].body)
+        assertEquals("https://a.example", questionRevisions[1].link)
+        assertNull("unreadable: nothing known", questionRevisions[2].title)
+        assertNull(questionRevisions[2].link)
+        fun item(flag: String) = Parsers.question(Json.parseToJsonElement("""{"objType":"ask","data":{"id":5,"q":"t"$flag}}"""))
+        assertTrue("edited", item(""","revision_flg":1""")!!.edited)
+        assertFalse(item(""","revision_flg":0""")!!.edited)
+        assertFalse(item("")!!.edited)
+    }
+
+    @Test
+    fun questionHistory_versionsNewestFirst() {
+        val current = Question(
+            id = 5, title = "Third title", body = "now", topics = listOf("c"), postedAt = null, answerCount = 0, pinCount = 0,
+            channelId = 0, author = person(1), cover = null, link = null, edited = true,
+        )
+        val versions = EditHistory.questionVersions(current, questionRevisions)
+        assertEquals(listOf("Third title", "Second title", "First title", "First title"), versions.map { it.title })
+        assertEquals("the newest edit made the current version", EditHistory.Editor.Moderator, versions[0].editedBy)
+        assertTrue(versions[0].current)
+        assertEquals(listOf("words & more", "words & more"), versions.drop(1).take(2).map { it.body })
+        assertEquals(listOf(null, null, "https://a.example", "https://a.example"), versions.map { it.link })
+        assertEquals(EditHistory.Editor.Owner, versions[1].editedBy)
+        assertTrue("the oldest is the original", versions.last().original)
+        assertFalse(SwipeRules.questionAvailable(QuestionSwipe.History, isOwner = false, authorId = 2L, anonymous = false, me = 1L, edited = false))
+        assertTrue(SwipeRules.questionAvailable(QuestionSwipe.History, isOwner = true, authorId = 1L, anonymous = false, me = 1L, edited = true))
+    }
+
+    // --- Two easy replies (D-202): a held swipe adds the second ---
+
+    @Test
+    fun twoReplies_stackedPointers() {
+        assertEquals(listOf(2, 1), ReplyRefs.leadingCounts("^^\n^\nשניכם צודקים"))
+        assertEquals("a held swipe adds one", "^^\n^\nשניכם", ReplyRefs.withReplies("^^\nשניכם", listOf(2, 1), replaced = 1))
+        assertEquals("a quick swipe replaces both", "^^^\nטקסט", ReplyRefs.withReplies("^^\n^\nטקסט", listOf(3), replaced = 2))
+        assertEquals("one for one stays in place", "^^ טקסט", ReplyRefs.withReplies("^ טקסט", listOf(2)))
+        assertEquals("none takes them out", "טקסט", ReplyRefs.withReplies("^^\n^\nטקסט", emptyList(), replaced = 2))
+        assertEquals("^^\n^\nשלום", ReplyRefs.withReplies("שלום", listOf(2, 1), replaced = 0))
+
+        val answers = listOf(answer(10), answer(11), answer(12, "^^\n^\nשניכם"), answer(13))
+        assertEquals(listOf(10L, 11L), AnswerReplies.repliedToAll(answers, answers[2]).map { it.id })
+        assertEquals("the first, as before", 10L, AnswerReplies.repliedTo(answers, answers[2])?.id)
+        val one = listOf(answers[0])
+        assertTrue(AnswerReplies.canAdd(one, answers, 11L))
+        assertFalse("not the same one twice", AnswerReplies.canAdd(one, answers, 10L))
+        assertFalse("not without a first", AnswerReplies.canAdd(emptyList(), answers, 11L))
+        assertFalse("two at most", AnswerReplies.canAdd(answers.take(2), answers, 12L))
+        assertFalse("only up from the edited answer", AnswerReplies.canAdd(one, answers, 13L, editingId = 12L))
+
+        assertEquals(listOf(5L), ReplyTargets.decode(5L))
+        assertEquals(listOf(5L, 6L), ReplyTargets.decode("5,6"))
+        assertEquals(listOf(7L), ReplyTargets.decode("x,7,0"))
+        assertEquals(emptyList<Long>(), ReplyTargets.decode(null))
+    }
+
+    @Test
+    fun twoReplies_deletingOnesCaretsEndsThatOne() {
+        val both = listOf(10L, 11L)
+        assertEquals("the first one's line deleted", listOf(11L), AnswerReplies.keptAfterEdit(both, listOf(4, 3), listOf(3)))
+        assertEquals("the second one's", listOf(10L), AnswerReplies.keptAfterEdit(both, listOf(4, 3), listOf(4)))
+        assertEquals("both", emptyList<Long>(), AnswerReplies.keptAfterEdit(both, listOf(4, 3), emptyList()))
+        assertEquals("only the words changed", both, AnswerReplies.keptAfterEdit(both, listOf(4, 3), listOf(4, 3)))
+        assertEquals("a pointer typed over: the first stays, as with one reply", listOf(10L), AnswerReplies.keptAfterEdit(both, listOf(4, 3), listOf(7)))
+        assertEquals("a written pointer below them deleted", both, AnswerReplies.keptAfterEdit(both, listOf(4, 3, 9), listOf(4, 3)))
+        assertEquals("the first one's line, a written pointer below", listOf(11L), AnswerReplies.keptAfterEdit(both, listOf(4, 3, 9), listOf(3, 9)))
+        assertEquals("one reply, its count changed by hand", listOf(10L), AnswerReplies.keptAfterEdit(listOf(10L), listOf(4), listOf(5)))
+        assertEquals(emptyList<Long>(), AnswerReplies.keptAfterEdit(listOf(10L), listOf(4), emptyList()))
+    }
+
+    // --- Answer drafts (D-201) and chats marked unread (D-204) ---
+
+    @Test
+    fun answerDrafts_keptPerQuestion() {
+        val a = AnswerDrafts.Key(1L, 100L)
+        val b = AnswerDrafts.Key(1L, 101L)
+        var drafts = AnswerDrafts.putDraft(emptyMap(), a, AnswerDraft("שלום", replyTo = listOf(5L, 6L)))
+        drafts = AnswerDrafts.putDraft(drafts, b, AnswerDraft("", link = AnswerLink("https://a.example", "A"), anonymous = true))
+        assertEquals("a link alone is worth keeping", listOf(a, b), drafts.keys.toList())
+        assertEquals("no words and no link: gone", listOf(b), AnswerDrafts.putDraft(drafts, a, AnswerDraft("  ", anonymous = true)).keys.toList())
+        assertSame("nothing new", drafts, AnswerDrafts.putDraft(drafts, a, AnswerDraft("שלום", replyTo = listOf(5L, 6L))))
+        val read = AnswerDrafts.decode(AnswerDrafts.encode(drafts))
+        assertEquals("read back as written", drafts, read)
+        assertEquals(listOf(a, b), read.keys.toList())
+        val many = (1L..AnswerDrafts.MAX + 3L).fold(emptyMap<AnswerDrafts.Key, AnswerDraft>()) { kept, id ->
+            AnswerDrafts.putDraft(kept, AnswerDrafts.Key(1L, id), AnswerDraft("x$id"))
+        }
+        assertEquals(AnswerDrafts.MAX, many.size)
+        assertFalse("the one written in longest ago goes", AnswerDrafts.Key(1L, 1L) in many)
+    }
+
+    @Test
+    fun unreadMarks_perAccount() {
+        var marks = ChatUnreadMarks.withMark(emptyMap(), 1L, 5L, true)
+        marks = ChatUnreadMarks.withMark(marks, 1L, 6L, true)
+        marks = ChatUnreadMarks.withMark(marks, 2L, 5L, true)
+        assertEquals(setOf(5L, 6L), marks[1L])
+        assertSame("already marked", marks, ChatUnreadMarks.withMark(marks, 1L, 5L, true))
+        assertSame("not marked", marks, ChatUnreadMarks.withMark(marks, 1L, 9L, false))
+        assertEquals("read back as written", marks, ChatUnreadMarks.decode(ChatUnreadMarks.encode(marks)))
+        assertEquals("an account's last mark takes it away", setOf(1L), ChatUnreadMarks.withMark(marks, 2L, 5L, false).keys)
+        val many = (1L..ChatUnreadMarks.MAX + 2L).fold(emptyMap<Long, Set<Long>>()) { kept, id -> ChatUnreadMarks.withMark(kept, 1L, id, true) }
+        assertEquals(ChatUnreadMarks.MAX, many.getValue(1L).size)
+        assertFalse("the oldest mark goes", 1L in many.getValue(1L))
+        assertEquals("unreadable lines are left out", mapOf(3L to setOf(4L)), ChatUnreadMarks.decode("x:1\n3:4,y\n5:"))
+    }
+
+    @Test
+    fun answerDraftsAndUnreadMarks_stayOnThePhone() {
+        for (store in listOf("AnswerDrafts", "ChatUnreadMarks")) {
+            assertTrue(store, source("java/io/github/eyalshimshi/betterstips/data/$store.kt").readText().contains("File(context.noBackupFilesDir, FILE_NAME)"))
+        }
+        val app = source("java/io/github/eyalshimshi/betterstips/StipsApp.kt").readText()
+        assertTrue("signing out forgets them", app.contains("answerDrafts.clear()") && app.contains("chatUnreadMarks.clear()"))
+    }
+
+    // --- Reply and Mark as read on a chat's notification (D-203) ---
+
+    @Test
+    fun notificationActions_onlyFromTheAppsOwnNotifications() {
+        val manifest = source("AndroidManifest.xml").readText()
+        assertTrue(Regex("""android:name="\.notify\.ChatActionReceiver"\s+android:exported="false"""").containsMatchIn(manifest))
+    }
+
+    // --- Exporting a chat (D-205) ---
+
+    @Test
+    fun chatExport_readsAsWhatsAppsDoes() {
+        val zone = ZoneId.of("Asia/Jerusalem")
+        val at = Instant.parse("2026-12-09T11:14:00Z")
+        val messages = listOf(
+            ChatMessage(2, "מה נשמע?\r\nהכל טוב  ", at.plusSeconds(60), 7L, 1L),
+            ChatMessage(1, "היי", at, 1L, 7L),
+            ChatMessage(3, "בלי זמן", null, 7L, 1L),
+        )
+        assertEquals(
+            "9.12.2026, 13:14 - אני: היי\n9.12.2026, 13:15 - דנה: מה נשמע?\nהכל טוב\nדנה: בלי זמן\n",
+            ChatExport.text(messages, myId = 1L, myName = "אני", otherName = "דנה", zone = zone),
+        )
+        assertEquals("Stips+ chat with דנה.txt", ChatExport.fileName("Stips+ chat with דנה"))
+        assertEquals("what a file's name can't have", "a b c.txt", ChatExport.fileName("a/b:c?"))
+        assertEquals("Stips+ chat.txt", ChatExport.fileName(" / "))
+    }
+
+    // --- YouTube and Spotify cards, Pinterest pictures (D-206) ---
+
+    @Test
+    fun mediaLinks_youTubeAndSpotify() {
+        val watch = MediaLinks.classify("https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=42s") as MediaLinks.Media.YouTube
+        assertEquals("dQw4w9WgXcQ", watch.id)
+        assertEquals("https://www.youtube.com/oembed?format=json&url=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3DdQw4w9WgXcQ", watch.oembedUrl)
+        val forms = listOf(
+            "https://youtu.be/dQw4w9WgXcQ?si=abc",
+            "https://m.youtube.com/watch?feature=share&v=dQw4w9WgXcQ",
+            "https://youtube.com/shorts/dQw4w9WgXcQ",
+            "http://music.youtube.com/watch?v=dQw4w9WgXcQ",
+            "https://www.youtube.com/live/dQw4w9WgXcQ",
+        )
+        for (link in forms) assertEquals(link, "dQw4w9WgXcQ", (MediaLinks.classify(link) as? MediaLinks.Media.YouTube)?.id)
+        assertTrue((MediaLinks.classify("https://youtube.com/shorts/dQw4w9WgXcQ") as MediaLinks.Media.YouTube).short)
+        val notVideos = listOf(
+            "https://www.youtube.com/@channel",
+            "https://www.youtube.com/watch?v=short",
+            "https://youtu.be/",
+            "https://evil.example/watch?v=dQw4w9WgXcQ",
+            "https://www.youtube.com.evil.example/watch?v=dQw4w9WgXcQ",
+            "https://user@youtu.be/dQw4w9WgXcQ",
+            "https://open.spotify.com/user/4cOdK2wGLETKBW3PvgPWqT",
+            "https://open.spotify.com/track/abc",
+        )
+        for (link in notVideos) assertNull(link, MediaLinks.classify(link))
+
+        val song = MediaLinks.classify("https://open.spotify.com/intl-he/track/4cOdK2wGLETKBW3PvgPWqT?si=x") as MediaLinks.Media.Spotify
+        assertEquals(MediaLinks.SpotifyKind.Track, song.kind)
+        assertEquals("https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT", song.canonical)
+        assertEquals(MediaLinks.SpotifyKind.Playlist, (MediaLinks.classify("https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M") as MediaLinks.Media.Spotify).kind)
+        assertEquals("the first in a message", watch.id, (MediaLinks.first("שמעת? https://stips.co.il/ask/1 וגם https://youtu.be/dQw4w9WgXcQ") as MediaLinks.Media.YouTube).id)
+        assertNull(MediaLinks.first("בלי קישורים"))
+
+        val card = MediaLinks.fromOembed(
+            watch,
+            """{"title":"Never Gonna Give You Up","author_name":"Rick Astley","thumbnail_url":"https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg"}""",
+        )
+        assertEquals(MediaLinks.Card("Never Gonna Give You Up", "Rick Astley", watch.thumbnailUrl), card)
+        assertEquals("a picture from elsewhere isn't taken", watch.thumbnailUrl, MediaLinks.fromOembed(watch, """{"title":"t","thumbnail_url":"https://evil.example/x.jpg"}""")?.thumbnailUrl)
+        assertEquals(
+            "https://image-cdn-ak.spotifycdn.com/image/ab67",
+            MediaLinks.fromOembed(song, """{"title":"Song","thumbnail_url":"https://image-cdn-ak.spotifycdn.com/image/ab67"}""")?.thumbnailUrl,
+        )
+        assertNull("not over https", MediaLinks.fromOembed(song, """{"title":"t","thumbnail_url":"http://i.scdn.co/image/x"}""")?.thumbnailUrl)
+        assertNull("no title, no card", MediaLinks.fromOembed(song, """{"thumbnail_url":"https://i.scdn.co/image/x"}"""))
+        assertNull("not JSON", MediaLinks.fromOembed(song, "<html>"))
+    }
+
+    @Test
+    fun pinterest_picturesOpenInTheViewer() {
+        val pin = ImageLinks.classify("https://il.pinterest.com/pin/123456789012345678/") as ImageLinks.Source.PinterestPin
+        assertEquals("123456789012345678", pin.id)
+        assertEquals("https://www.pinterest.com/oembed.json?url=https%3A%2F%2Fwww.pinterest.com%2Fpin%2F123456789012345678%2F", pin.oembedUrl)
+        assertEquals("words before the id", "987654321", (ImageLinks.classify("https://www.pinterest.co.uk/pin/cozy-room--987654321/") as ImageLinks.Source.PinterestPin).id)
+        assertEquals("where a short link lands", "555555", (ImageLinks.classify("https://www.pinterest.com/pin/555555/sent/?invite_code=x") as ImageLinks.Source.PinterestPin).id)
+        assertEquals("abcD123", (ImageLinks.classify("https://pin.it/abcD123") as ImageLinks.Source.PinterestShort).code)
+        assertEquals("https://i.pinimg.com/736x/aa/bb/cc/h.jpg", (ImageLinks.classify("https://i.pinimg.com/736x/aa/bb/cc/h.jpg") as ImageLinks.Source.Direct).imageUrl)
+        val notPins = listOf(
+            "https://www.pinterest.com/someone/boards/",
+            "https://pinterest.evil.example/pin/123456/",
+            "https://evilpinterest.com/pin/123456/",
+            "https://pin.it/",
+            "https://i.pinimg.com/736x/aa/bb/cc/",
+        )
+        for (link in notPins) assertNull(link, ImageLinks.classify(link))
+
+        val sizes = ImageLinks.fromPinterestOembed("""{"type":"rich","thumbnail_url":"https://i.pinimg.com/236x/aa/bb/cc/h.jpg","thumbnail_width":236}""")
+        assertEquals(
+            ImageLinks.PinSizes(
+                small = "https://i.pinimg.com/236x/aa/bb/cc/h.jpg",
+                large = "https://i.pinimg.com/736x/aa/bb/cc/h.jpg",
+                original = "https://i.pinimg.com/originals/aa/bb/cc/h.jpg",
+            ),
+            sizes,
+        )
+        assertEquals("a PNG original isn't at .jpg", listOf("https://i.pinimg.com/originals/aa/bb/cc/h.jpg", "https://i.pinimg.com/originals/aa/bb/cc/h.png"), sizes?.originals)
+        assertNull("only Pinterest's pictures", ImageLinks.fromPinterestOembed("""{"thumbnail_url":"https://evil.example/236x/aa/h.jpg"}"""))
+        assertNull(ImageLinks.fromPinterestOembed("""{"thumbnail_url":"http://i.pinimg.com/236x/aa/h.jpg"}"""))
+        assertTrue(ImageLinks.isPinterestAddress("https://api.pinterest.com/url_shortener/abc/redirect/"))
+        assertFalse("never followed off Pinterest", ImageLinks.isPinterestAddress("https://evil.example/pin/1/"))
+        assertFalse(ImageLinks.isPinterestAddress("http://www.pinterest.com/pin/1/"))
     }
 }

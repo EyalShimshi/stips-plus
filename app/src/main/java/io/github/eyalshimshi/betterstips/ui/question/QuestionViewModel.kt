@@ -3,6 +3,8 @@ package io.github.eyalshimshi.betterstips.ui.question
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.eyalshimshi.betterstips.data.AnonymousAnswers
+import io.github.eyalshimshi.betterstips.data.AnswerDraft
+import io.github.eyalshimshi.betterstips.data.AnswerDrafts
 import io.github.eyalshimshi.betterstips.data.ReadMarks
 import io.github.eyalshimshi.betterstips.data.ReplyTargets
 import io.github.eyalshimshi.betterstips.data.SessionStore
@@ -24,6 +26,7 @@ import io.github.eyalshimshi.betterstips.util.JumpRules
 import io.github.eyalshimshi.betterstips.util.ReplyRefs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -32,6 +35,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class QuestionMessage {
     AnswerPosted, AnswerEdited, AnswerDetached, VoteFailed, ActionFailed, Following, NotFollowing,
@@ -67,8 +71,11 @@ data class QuestionUiState(
     val followOnAnswer: Boolean = true,
     /** When set, the composer edits this answer instead of posting a new one. */
     val editing: Answer? = null,
-    /** Easy reply (v0.10): the answer this one replies to; the draft opens with the carets pointing at it. */
-    val replyTo: Answer? = null,
+    /**
+     * Easy reply (v0.10): the answers this one replies to; the draft opens with the carets pointing at them, stacked one
+     * per line. One, or two since v0.27 (a held swipe adds the second).
+     */
+    val replies: List<Answer> = emptyList(),
     /** Bumped to put the cursor in the composer and open the keyboard. */
     val focusComposer: Int = 0,
     /** An answer to scroll to once: where a notification leads (v0.10). */
@@ -90,7 +97,10 @@ data class QuestionUiState(
     val flowering: Set<Long> = emptySet(),
     /** How the answers are sorted, for this visit only: each visit starts in Stips' order (v0.16). */
     val sort: AnswerSort = AnswerSort.Default,
-)
+) {
+    /** The first answer this one replies to. */
+    val replyTo: Answer? get() = replies.firstOrNull()
+}
 
 class QuestionViewModel(
     private val repository: StipsRepository,
@@ -99,16 +109,26 @@ class QuestionViewModel(
     private val anonymousAnswers: AnonymousAnswers,
     private val readMarks: ReadMarks,
     private val replyTargets: ReplyTargets,
+    private val answerDrafts: AnswerDrafts,
     /** The app's scope: telling Stips about a hide outlives this screen (#18). */
     private val appScope: CoroutineScope,
     private val questionId: Long,
     focus: QuestionFocus?,
 ) : ViewModel() {
+    /** The account answering here, whose draft this is (v0.27). */
+    private val account: Long? = session.session.value.userId
+
+    /** The answer that was being written here and not posted (v0.27): it's in the composer again. */
+    private val kept: AnswerDraft? = account?.let { answerDrafts.get(it, questionId) }
+
     private val _state = MutableStateFlow(initialState())
     val state: StateFlow<QuestionUiState> = _state.asStateFlow()
 
-    /** Once the user flips the anonymous switch, their choice wins over the automatic default. */
-    private var anonymousTouched = false
+    /** Once the user flips the anonymous switch, their choice wins over the automatic default; a kept draft has one. */
+    private var anonymousTouched = kept != null
+
+    /** The answers the kept draft replies to (v0.27), until the answers show whether they're still there. */
+    private var keptReplies: List<Long> = kept?.replyTo.orEmpty()
 
     /** The newest answer shown here on the last visit, read before this visit marks its own (v0.10). */
     private val seenBefore: Long? = readMarks.newestSeen(questionId)
@@ -134,8 +154,10 @@ class QuestionViewModel(
             question = cached,
             pinned = cached?.userPinned ?: false,
             pinCount = cached?.pinCount ?: 0,
-            // Answered anonymously here before? Then the next answer starts anonymous too (#4).
-            anonymous = anonymousAnswers.contains(questionId),
+            // Answered anonymously here before? Then the next answer starts anonymous too (#4); a draft says itself.
+            anonymous = kept?.anonymous ?: anonymousAnswers.contains(questionId),
+            draft = kept?.text.orEmpty(),
+            draftLink = kept?.link,
         )
     }
 
@@ -232,41 +254,70 @@ class QuestionViewModel(
 
     fun setDraft(text: String) {
         _state.update {
-            // Deleting the carets by hand ends the reply.
-            val replyTo = if (it.replyTo != null && ReplyRefs.leadingCount(text) == null) null else it.replyTo
-            it.copy(draft = text, replyTo = replyTo, problem = null, postError = null)
+            // Deleting a reply's carets by hand ends that reply, whichever of the two it was (v0.27).
+            val replies = if (it.replies.isEmpty()) {
+                it.replies
+            } else {
+                AnswerReplies.keptAfterEdit(it.replies, ReplyRefs.leadingCounts(it.draft), ReplyRefs.leadingCounts(text))
+            }
+            it.copy(draft = text, replies = replies, problem = null, postError = null)
         }
+        if (ReplyRefs.leadingCount(text) == null) keptReplies = emptyList()
+        saveDraft()
     }
 
     /**
      * Easy reply (v0.10): the draft opens with the carets pointing at [answer], counted in Stips' order from where this
      * answer will land (the bottom), or, while editing one (#56), from the edited answer's own place, so only to answers
-     * above it; a pointer the draft already opens with is replaced. Posting counts again, and corrects the answer
-     * afterwards if others came in first.
+     * above it; the pointers the replies wrote are replaced. Posting counts again, and corrects the answer afterwards
+     * if others came in first.
      */
-    fun replyTo(answer: Answer) {
+    fun replyTo(answer: Answer) = reply(answer, add = false)
+
+    /** A held swipe (v0.27): [answer] is replied to as well, its pointer on the next line, up to two replies. */
+    fun addReply(answer: Answer) = reply(answer, add = true)
+
+    private fun reply(answer: Answer, add: Boolean) {
         val s = _state.value
-        val count = AnswerReplies.count(s.answers, answer.id, s.editing?.id) ?: return
-        val draft = ReplyRefs.withReply(s.draft, count)
+        val editingId = s.editing?.id
+        if (AnswerReplies.count(s.answers, answer.id, editingId) == null) return
+        val replies = if (add && AnswerReplies.canAdd(s.replies, s.answers, answer.id, editingId)) s.replies + answer else listOf(answer)
+        val counts = replies.map { AnswerReplies.count(s.answers, it.id, editingId) ?: return }
+        keptReplies = emptyList()
         _state.update {
             it.copy(
-                replyTo = answer,
-                draft = draft,
+                replies = replies,
+                draft = ReplyRefs.withReplies(s.draft, counts, replaced = maxOf(1, s.replies.size)),
                 draftVersion = it.draftVersion + 1,
                 focusComposer = it.focusComposer + 1,
                 problem = null,
                 postError = null,
             )
         }
+        saveDraft()
     }
 
-    fun cancelReply() {
-        _state.update { it.copy(replyTo = null, draft = ReplyRefs.withoutReply(it.draft), draftVersion = it.draftVersion + 1) }
+    /** ✕ on a reply's bar: that reply goes, with its pointer, and any other stays (v0.27); without [answer], all go. */
+    fun cancelReply(answer: Answer? = null) {
+        val s = _state.value
+        val editingId = s.editing?.id
+        val left = if (answer == null) emptyList() else s.replies.filter { it.id != answer.id && AnswerReplies.count(s.answers, it.id, editingId) != null }
+        val counts = left.mapNotNull { AnswerReplies.count(s.answers, it.id, editingId) }
+        keptReplies = emptyList()
+        _state.update {
+            it.copy(
+                replies = left,
+                draft = ReplyRefs.withReplies(s.draft, counts, replaced = maxOf(1, s.replies.size)),
+                draftVersion = it.draftVersion + 1,
+            )
+        }
+        saveDraft()
     }
 
     fun setAnonymous(anonymous: Boolean) {
         anonymousTouched = true
         _state.update { it.copy(anonymous = anonymous) }
+        saveDraft()
     }
 
     /** Stips marks the signed-in user's own answers, anonymous ones included. */
@@ -280,24 +331,29 @@ class QuestionViewModel(
     fun attachLink(rawUrl: String) {
         val url = rawUrl.trim().let { if (it.startsWith("http://") || it.startsWith("https://")) it else "https://$it" }
         _state.update { it.copy(draftLink = AnswerLink(url, null), linkLoading = true) }
+        saveDraft()
         viewModelScope.launch {
             val title = repository.linkTitle(url)
             _state.update { s ->
                 if (s.draftLink?.url == url) s.copy(draftLink = AnswerLink(url, title), linkLoading = false) else s
             }
+            saveDraft()
         }
     }
 
     fun removeLink() {
         _state.update { it.copy(draftLink = null, linkLoading = false) }
+        saveDraft()
     }
 
     fun startEdit(answer: Answer) {
+        // The answer being written stays a draft, and comes back once the edit is done (v0.27).
+        saveDraft()
         _state.update {
             it.copy(
                 editing = answer,
-                // The answer its opening pointer points at, if any: the reply bar shows it, and a swipe changes it (#56).
-                replyTo = if (settings.settings.value.easyReply) AnswerReplies.repliedTo(it.answers, answer) else null,
+                // The answers its opening pointers point at, if any: the reply bars show them, a swipe changes them (#56).
+                replies = if (settings.settings.value.easyReply) AnswerReplies.repliedToAll(it.answers, answer) else emptyList(),
                 draft = answer.text,
                 draftVersion = it.draftVersion + 1,
                 draftLink = answer.links.firstOrNull(),
@@ -307,23 +363,72 @@ class QuestionViewModel(
         }
     }
 
-    fun cancelEdit() {
-        _state.update {
-            it.copy(editing = null, replyTo = null, draft = "", draftVersion = it.draftVersion + 1, draftLink = null, problem = null, postError = null)
+    fun cancelEdit() = restoreNewAnswer()
+
+    /** Back from an edit (v0.27): the answer that was being written before it, from its draft, or an empty composer. */
+    private fun restoreNewAnswer() {
+        val draft = draftOwner()?.let { answerDrafts.get(it, questionId) }
+        _state.update { s ->
+            val ids = draft?.replyTo.orEmpty()
+            val replies = ids.mapNotNull { id -> s.answers.firstOrNull { it.id == id } }.takeIf { it.size == ids.size }.orEmpty()
+            s.copy(
+                editing = null,
+                replies = replies,
+                draft = draft?.text.orEmpty(),
+                draftVersion = s.draftVersion + 1,
+                draftLink = draft?.link,
+                anonymous = draft?.anonymous ?: s.anonymous,
+                problem = null,
+                postError = null,
+            )
         }
+    }
+
+    /** Whose draft this is: the account the question was opened by, while it's still the one signed in (v0.27). */
+    private fun draftOwner(): Long? = account?.takeIf { it == session.session.value.userId }
+
+    /** The answer being written, kept for the next visit (v0.27); not an edit, whose text is the answer's own. */
+    private fun saveDraft() {
+        val owner = draftOwner() ?: return
+        val s = _state.value
+        if (s.editing != null) return
+        answerDrafts.set(owner, questionId, AnswerDraft(s.draft, s.draftLink, s.anonymous, s.replies.map { it.id }.ifEmpty { keptReplies }))
+    }
+
+    /**
+     * The kept draft's replies (v0.27), once the answers are in: when they're all still there and the draft still opens
+     * with that many pointers, they're replies again, their carets counted anew (answers may have come since).
+     */
+    private fun restoreReplies(list: List<Answer>) {
+        val ids = keptReplies
+        if (ids.isEmpty()) return
+        keptReplies = emptyList()
+        val s = _state.value
+        if (s.editing != null || s.replies.isNotEmpty()) return
+        val targets = ids.mapNotNull { id -> list.firstOrNull { it.id == id } }
+        if (targets.size != ids.size || ReplyRefs.leadingCounts(s.draft).size < ids.size) {
+            saveDraft()
+            return
+        }
+        val counts = targets.map { AnswerReplies.count(list, it.id) ?: return }
+        _state.update { it.copy(replies = targets, draft = ReplyRefs.withReplies(it.draft, counts, replaced = counts.size), draftVersion = it.draftVersion + 1) }
+        saveDraft()
     }
 
     fun post() {
         val current = _state.value
         if (current.posting) return
-        val replyTo = current.replyTo
+        val replies = current.replies
+        val editing = current.editing
         // Emojis never reach Stips: it would cut the answer at the first one (#12).
         var text = EmojiFilter.strip(current.draft).trim()
-        if (replyTo != null) {
-            // Counted again: a pull to refresh since the swipe may have brought answers in between. A pointer that's
-            // still right stays as written ("^4" too).
-            AnswerReplies.count(current.answers, replyTo.id, current.editing?.id)?.let { count ->
-                if (ReplyRefs.leadingCount(text) != count) text = ReplyRefs.withReply(text, count)
+        if (replies.isNotEmpty()) {
+            // Counted again: a pull to refresh since the swipe may have brought answers in between. Pointers that are
+            // still right stay as written ("^4" too).
+            val counts = replies.map { AnswerReplies.count(current.answers, it.id, editing?.id) }
+            if (counts.all { it != null }) {
+                val right = counts.filterNotNull()
+                if (ReplyRefs.leadingCounts(text).take(right.size) != right) text = ReplyRefs.withReplies(text, right, replaced = right.size)
             }
         }
         val problem = AnswerRules.check(text)
@@ -331,44 +436,55 @@ class QuestionViewModel(
             _state.update { it.copy(problem = problem) }
             return
         }
+        // On its way, a new answer is no draft any more (v0.27); it's kept again if posting fails.
+        if (editing == null) draftOwner()?.let { answerDrafts.set(it, questionId, null) }
         viewModelScope.launch {
             _state.update { it.copy(posting = true, problem = null, postError = null) }
-            try {
-                val editing = current.editing
-                if (editing != null) {
-                    repository.editAnswer(editing.id, text, current.draftLink)
-                    // Whom it replies to now (#56), so a later correction keeps pointing there; without a reply, none.
-                    if (replyTo != null) replyTargets.remember(editing.id, replyTo.id) else replyTargets.forget(editing.id)
-                } else {
-                    // Anonymous mode (#4) makes every answer anonymous while it's on.
-                    val anonymous = current.anonymous || settings.settings.value.anonymousModeOn()
-                    val newId = repository.postAnswer(questionId, text, anonymous, current.draftLink)
-                    if (newId != null && replyTo != null) replyTargets.remember(newId, replyTo.id)
-                    if (anonymous) anonymousAnswers.remember(questionId)
-                    if (current.followOnAnswer) {
-                        attempt { repository.setFollowing(questionId, true) }.onSuccess { _state.update { s -> s.copy(following = true) } }
-                    }
-                }
-                _state.update {
-                    it.copy(
-                        posting = false,
-                        draft = "",
-                        draftVersion = it.draftVersion + 1,
-                        draftLink = null,
-                        editing = null,
-                        replyTo = null,
-                        // Answering reads the question, as writing back reads a chat.
-                        unread = if (editing != null) it.unread else null,
-                        message = if (editing != null) QuestionMessage.AnswerEdited else QuestionMessage.AnswerPosted,
-                    )
-                }
-                reloadAnswers()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _state.update { it.copy(posting = false, postError = e.asApiException()) }
-            }
+            // Leaving the question at once doesn't stop it: it's posted, or kept as the draft when posting fails.
+            val posted = withContext(NonCancellable) { deliver(current, text, editing, replies) }
+            if (posted) reloadAnswers()
         }
+    }
+
+    /** Posts or saves the answer; true when Stips took it. */
+    private suspend fun deliver(current: QuestionUiState, text: String, editing: Answer?, replies: List<Answer>): Boolean = try {
+        if (editing != null) {
+            repository.editAnswer(editing.id, text, current.draftLink)
+            // Whom it replies to now (#56), so a later correction keeps pointing there; without a reply, none.
+            if (replies.isNotEmpty()) replyTargets.remember(editing.id, replies.map { it.id }) else replyTargets.forget(editing.id)
+            _state.update { it.copy(posting = false, message = QuestionMessage.AnswerEdited) }
+            // Back to the answer that was being written before the edit, if any (v0.27).
+            restoreNewAnswer()
+        } else {
+            // Anonymous mode (#4) makes every answer anonymous while it's on.
+            val anonymous = current.anonymous || settings.settings.value.anonymousModeOn()
+            val newId = repository.postAnswer(questionId, text, anonymous, current.draftLink)
+            if (newId != null && replies.isNotEmpty()) replyTargets.remember(newId, replies.map { it.id })
+            if (anonymous) anonymousAnswers.remember(questionId)
+            if (current.followOnAnswer) {
+                attempt { repository.setFollowing(questionId, true) }.onSuccess { _state.update { s -> s.copy(following = true) } }
+            }
+            _state.update {
+                it.copy(
+                    posting = false,
+                    draft = "",
+                    draftVersion = it.draftVersion + 1,
+                    draftLink = null,
+                    replies = emptyList(),
+                    // Answering reads the question, as writing back reads a chat.
+                    unread = null,
+                    message = QuestionMessage.AnswerPosted,
+                )
+            }
+            saveDraft()
+        }
+        true
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        _state.update { it.copy(posting = false, postError = e.asApiException()) }
+        saveDraft()
+        false
     }
 
     /**
@@ -552,26 +668,30 @@ class QuestionViewModel(
             }
         }
         list.maxOfOrNull { it.id }?.let { readMarks.markSeen(questionId, it) }
+        restoreReplies(list)
         fixReplies(list)
     }
 
     /**
      * Easy reply (v0.10): the carets count the answers between the reply and its target, and answers posted while the
-     * user wrote land in between (Stips orders by time). While Stips still lets the user edit, the opening pointer is
-     * corrected, at most once per answer and visit, and only when the user's text still opens with one.
+     * user wrote land in between (Stips orders by time). While Stips still lets the user edit, the opening pointers are
+     * corrected, at most once per answer and visit, and only when the user's text still opens with as many as it had
+     * replies (two since v0.27).
      */
     private suspend fun fixReplies(list: List<Answer>) {
         if (!settings.settings.value.easyReply) return
         list.forEachIndexed { index, answer ->
             if (!answer.isOwner || !answer.canEdit || answer.id in fixedReplies) return@forEachIndexed
-            val targetId = replyTargets.target(answer.id) ?: return@forEachIndexed
-            val targetIndex = list.indexOfFirst { it.id == targetId }
-            if (targetIndex !in 0 until index) return@forEachIndexed
-            val written = ReplyRefs.leadingCount(answer.text) ?: return@forEachIndexed
-            val expected = index - targetIndex
-            if (written == expected) return@forEachIndexed
+            val targets = replyTargets.targets(answer.id)
+            if (targets.isEmpty()) return@forEachIndexed
+            val targetIndexes = targets.map { id -> list.indexOfFirst { it.id == id } }
+            if (targetIndexes.any { it !in 0 until index }) return@forEachIndexed
+            val written = ReplyRefs.leadingCounts(answer.text)
+            if (written.size < targets.size) return@forEachIndexed
+            val expected = targetIndexes.map { index - it }
+            if (written.take(targets.size) == expected) return@forEachIndexed
             fixedReplies += answer.id
-            val text = ReplyRefs.withReply(answer.text, expected)
+            val text = ReplyRefs.withReplies(answer.text, expected, replaced = targets.size)
             attempt { repository.editAnswer(answer.id, text, answer.links.firstOrNull()) }.onSuccess {
                 updateAnswer(answer.id) { it.copy(text = text) }
                 _state.update { it.copy(message = QuestionMessage.ReplyFixed) }
@@ -626,10 +746,52 @@ object AnswerReplies {
     }
 
     /** The answer [answer]'s opening pointer points at, or null when it doesn't open with one that does. */
-    fun repliedTo(answers: List<Answer>, answer: Answer): Answer? {
+    fun repliedTo(answers: List<Answer>, answer: Answer): Answer? = repliedToAll(answers, answer).firstOrNull()
+
+    /** The most answers one easy reply answers at once (v0.27): a held swipe adds the second. */
+    const val MAX_REPLIES = 2
+
+    /**
+     * The answers [answer]'s opening pointers point at (v0.27), in their order, up to [MAX_REPLIES]: as far as they
+     * point at answers above it, so each one's place in the text is known.
+     */
+    fun repliedToAll(answers: List<Answer>, answer: Answer): List<Answer> {
         val index = answers.indexOfFirst { it.id == answer.id }
-        if (index < 0) return null
-        val count = ReplyRefs.leadingCount(answer.text) ?: return null
-        return ReplyRefs.target(index, count)?.let { answers[it] }
+        if (index < 0) return emptyList()
+        val found = ArrayList<Answer>()
+        for (count in ReplyRefs.leadingCounts(answer.text)) {
+            if (found.size >= MAX_REPLIES) break
+            val target = ReplyRefs.target(index, count) ?: break
+            found += answers[target]
+        }
+        return found
+    }
+
+    /**
+     * Whether a held swipe can add [answerId] as another reply (v0.27): already replying to someone, to fewer than
+     * [MAX_REPLIES], not to this one, and the carets can point at it.
+     */
+    fun canAdd(replies: List<Answer>, answers: List<Answer>, answerId: Long, editingId: Long? = null): Boolean =
+        replies.isNotEmpty() && replies.size < MAX_REPLIES && replies.none { it.id == answerId } && count(answers, answerId, editingId) != null
+
+    /**
+     * The replies left after the draft was edited by hand (v0.27). [replies] go with the first of the opening pointers
+     * the draft had ([before]), in order. When pointers went and the rest are still there in order, the replies whose
+     * pointers went end, whichever they were; otherwise (a pointer typed over, say) as many stay as there are pointers
+     * ([after]), the first ones, as with one reply. Pure.
+     */
+    fun <T> keptAfterEdit(replies: List<T>, before: List<Int>, after: List<Int>): List<T> {
+        if (replies.isEmpty()) return replies
+        if (after.size >= before.size) return if (replies.size > after.size) replies.take(after.size) else replies
+        val stays = BooleanArray(before.size)
+        var next = 0
+        for (i in before.indices) {
+            if (next < after.size && before[i] == after[next]) {
+                stays[i] = true
+                next++
+            }
+        }
+        if (next < after.size) return replies.take(after.size)
+        return replies.filterIndexed { i, _ -> i < stays.size && stays[i] }
     }
 }

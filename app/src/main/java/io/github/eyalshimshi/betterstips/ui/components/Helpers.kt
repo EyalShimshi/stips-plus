@@ -49,6 +49,20 @@ fun openInBrowser(context: Context, url: String) {
     }
 }
 
+/**
+ * Opens a link in the app made for it (v0.27: YouTube's and Spotify's, the owner's ask), or in the browser when the
+ * phone has none. Android 11 and later say which by the link alone; before that, a plain link may open its app too.
+ */
+fun openInApp(context: Context, url: String) {
+    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) intent.addFlags(Intent.FLAG_ACTIVITY_REQUIRE_NON_BROWSER)
+    try {
+        context.startActivity(intent)
+    } catch (e: ActivityNotFoundException) {
+        openInBrowser(context, url)
+    }
+}
+
 /** Shares [text]; [title] only heads the share sheet's preview (Android 10+), it isn't part of what's shared. */
 fun shareText(context: Context, text: String, title: String? = null) {
     val send = Intent(Intent.ACTION_SEND).apply {

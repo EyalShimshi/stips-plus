@@ -1,5 +1,7 @@
 package io.github.eyalshimshi.betterstips.util
 
+import kotlin.math.min
+
 /**
  * Stips' reply convention (v0.10). The site can't reply to an answer, so an answer points at the one it replies to with
  * carets, one per answer up the list ("^^" = two up), or a number and a caret for more ("4^", also "^4"). Mostly at
@@ -67,6 +69,9 @@ object ReplyRefs {
     /** How many answers up the answer's opening pointer points, or null when it doesn't open with one. */
     fun leadingCount(text: String): Int? = parse(text).refs.firstOrNull()?.takeIf { it.leading }?.count
 
+    /** Every opening pointer's count, in order (v0.27): stacked pointers answer several at once. */
+    fun leadingCounts(text: String): List<Int> = parse(text).refs.filter { it.leading }.map { it.count }
+
     /** "^", "^^", "^^^", then "4^", "5^"… */
     fun prefix(count: Int): String = if (count <= MAX_CARETS) "^".repeat(count.coerceAtLeast(1)) else "$count^"
 
@@ -89,6 +94,25 @@ object ReplyRefs {
         var end = first.range.last + 1
         while (end < text.length && isSeparator(text[end])) end++
         return text.removeRange(first.range.first, end)
+    }
+
+    /**
+     * [text] replying to the answers [counts] up (v0.27), stacked as people write them: each pointer on a line of its
+     * own, the first one first. The first [replaced] opening pointers go (the ones the replies wrote); others stay. One
+     * reply in place of at most one pointer keeps [withReply]'s way of writing it; no counts take the pointers out.
+     */
+    fun withReplies(text: String, counts: List<Int>, replaced: Int = counts.size): String {
+        if (counts.size == 1 && replaced <= 1) return withReply(text, counts[0])
+        val leading = parse(text).refs.filter { it.leading }
+        val gone = min(replaced, leading.size)
+        val rest = if (gone == 0) {
+            text.trimStart()
+        } else {
+            var end = leading[gone - 1].range.last + 1
+            while (end < text.length && isSeparator(text[end])) end++
+            text.substring(end)
+        }
+        return counts.joinToString("") { prefix(it) + "\n" } + rest
     }
 
     /** The index answer [index] points at with [count] (both in Stips' order), or null above the first answer. */

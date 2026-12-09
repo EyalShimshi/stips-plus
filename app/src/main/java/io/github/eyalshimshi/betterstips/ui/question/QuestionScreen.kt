@@ -60,6 +60,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Reply
+import androidx.compose.material.icons.automirrored.filled.ReplyAll
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.automirrored.outlined.Chat
@@ -202,6 +203,7 @@ import io.github.eyalshimshi.betterstips.ui.components.rememberSwipeDrag
 import io.github.eyalshimshi.betterstips.ui.components.swipeToAct
 import io.github.eyalshimshi.betterstips.ui.components.SwipeHint
 import io.github.eyalshimshi.betterstips.ui.components.SwipeHintEffect
+import io.github.eyalshimshi.betterstips.ui.components.SwipeHoldEffect
 import io.github.eyalshimshi.betterstips.ui.components.TipPill
 import io.github.eyalshimshi.betterstips.ui.components.rememberTipState
 import io.github.eyalshimshi.betterstips.ui.components.LocalTipsAllowed
@@ -296,7 +298,7 @@ fun QuestionScreen(
 ) {
     val container = LocalAppContainer.current
     val vm = appViewModel {
-        QuestionViewModel(it.repository, it.session, it.settings, it.anonymousAnswers, it.readMarks, it.replyTargets, it.appScope, questionId, focus)
+        QuestionViewModel(it.repository, it.session, it.settings, it.anonymousAnswers, it.readMarks, it.replyTargets, it.answerDrafts, it.appScope, questionId, focus)
     }
     val state by vm.state.collectAsStateWithLifecycle()
     val session by container.session.session.collectAsStateWithLifecycle()
@@ -370,6 +372,7 @@ fun QuestionScreen(
         var viewerOpen by remember { mutableStateOf(false) }
         // An edited answer whose history is open (v0.13, #10).
         var historyFor by remember { mutableStateOf<Answer?>(null) }
+        var questionHistoryOpen by remember { mutableStateOf(false) }
         var creditShown by remember { mutableStateOf(false) }
         val creditText = (question?.cover as? Cover.Unsplash)?.creatorName?.let { stringResource(R.string.photo_credit, it) }
         LaunchedEffect(creditShown) {
@@ -424,6 +427,7 @@ fun QuestionScreen(
 
         // The ⋮ menu of an answer: reply; your own answers can be edited, detached or deleted; others reported or hidden.
         val replyLabel = stringResource(R.string.action_reply)
+        val alsoReplyLabel = stringResource(R.string.action_reply_also)
         val editLabel = stringResource(R.string.edit_answer)
         val detachLabel = stringResource(R.string.detach_answer)
         val deleteLabel = stringResource(R.string.delete_answer)
@@ -439,6 +443,10 @@ fun QuestionScreen(
             buildList {
                 if (canReply && AnswerReplies.count(state.answers, answer.id, state.editing?.id) != null) {
                     add(MenuEntry(replyLabel, Icons.AutoMirrored.Filled.Reply) { vm.replyTo(answer) })
+                    // Already replying to another answer: this one as well (v0.27), as a held swipe does.
+                    if (AnswerReplies.canAdd(state.replies, state.answers, answer.id, state.editing?.id)) {
+                        add(MenuEntry(alsoReplyLabel, Icons.AutoMirrored.Filled.ReplyAll) { vm.addReply(answer) })
+                    }
                 }
                 // Its text as it shows, without the reply's carets when they're hidden (#38); anyone's answer.
                 add(
@@ -533,7 +541,7 @@ fun QuestionScreen(
                         onAddLink = { showLinkDialog = true },
                         onRemoveLink = vm::removeLink,
                         onCancelEdit = vm::cancelEdit,
-                        onCancelReply = vm::cancelReply,
+                        onCancelReply = { vm.cancelReply(it) },
                         onSend = vm::post,
                         onSignIn = onSignIn,
                     )
@@ -610,6 +618,7 @@ fun QuestionScreen(
                         answerHint = answerHint,
                         // "You" on your own answers, also anonymous ones, until they're detached (#39).
                         youLabel = stringResource(if (session.profile?.female == true) R.string.you_label_female else R.string.you_label),
+                        onReplyAlso = if (canReply) vm::addReply else null,
                     )
                 }
                 QuestionTopBar(
@@ -656,6 +665,8 @@ fun QuestionScreen(
                             }
                             add(MenuEntry(stringResource(R.string.action_open_site), Icons.Outlined.OpenInBrowser) { openInBrowser(context, question.shareUrl) })
                             add(MenuEntry(stringResource(R.string.export_thread), Icons.Outlined.ContentCopy) { pending = PendingAction.Export })
+                            // Its earlier versions, as an answer's (v0.27); Stips marks an edited question.
+                            if (question.edited) add(MenuEntry(historyLabel, Icons.Outlined.History) { questionHistoryOpen = true })
                             if (question.cover != null && showImages) {
                                 add(MenuEntry(stringResource(R.string.view_image), Icons.Outlined.Image) { viewerOpen = true })
                             }
@@ -709,6 +720,7 @@ fun QuestionScreen(
             ImageViewerDialog(fullUrl = cover.fullUrl, previewUrl = cover.largeUrl, caption = creditText, onDismiss = { viewerOpen = false })
         }
         historyFor?.let { answer -> EditHistorySheet(answer, onDismiss = { historyFor = null }) }
+        if (questionHistoryOpen && question != null) QuestionHistorySheet(question, onDismiss = { questionHistoryOpen = false })
         when (val action = pending) {
             null -> Unit
             is PendingAction.Report -> ReportDialog(
@@ -865,6 +877,7 @@ private fun QuestionContent(
     onSort: (AnswerSort) -> Unit,
     answerHint: Pair<Long, SwipeHint>? = null,
     youLabel: String = "",
+    onReplyAlso: ((Answer) -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     val gapPx = with(LocalDensity.current) { 8.dp.toPx() }
@@ -1039,6 +1052,10 @@ private fun QuestionContent(
                                     replyTo(answer)
                                 }
                             },
+                        // Held, it's added as another reply (v0.27): only while replying to others, and up to two.
+                        onSwipeReplyHeld = onReplyAlso
+                            ?.takeIf { AnswerReplies.canAdd(state.replies, state.answers, answer.id, state.editing?.id) }
+                            ?.let { add -> { add(answer) } },
                         highlightKey = highlight?.takeIf { it.answerId == answer.id }?.nonce,
                         moderator = moderatorOf(answer),
                         onShowHistory = if (answer.edited) ({ onHistory(answer) }) else null,
@@ -1508,6 +1525,7 @@ private fun AnswerCard(
     swipeLeft: SwipeSpec? = null,
     hint: SwipeHint? = null,
     youLabel: String = "",
+    onSwipeReplyHeld: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val motion = LocalAppSettings.current.motion
@@ -1524,6 +1542,10 @@ private fun AnswerCard(
     val canRight = onSwipeReply != null
     val drag = rememberSwipeDrag()
     val replyLabel = stringResource(R.string.action_reply)
+    val alsoReplyLabel = stringResource(R.string.action_reply_also)
+    // Already replying to another answer (v0.27): holding the swipe past the line fills a ring around ↩, and letting go
+    // then adds this answer as a second reply; a quick swipe still switches the reply to it.
+    SwipeHoldEffect(drag, enabled = onSwipeReplyHeld != null)
     // A tip slides the card a little to show what a swipe does (#28).
     val tip = rememberTipState()
     SwipeHintEffect(hint, drag, tip)
@@ -1535,9 +1557,22 @@ private fun AnswerCard(
         modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 4.dp)
-            .swipeToAct(drag, onRight = onSwipeReply, onLeft = swipeLeft?.onSwipe),
+            .swipeToAct(drag, onRight = onSwipeReply, onLeft = swipeLeft?.onSwipe, onRightHeld = onSwipeReplyHeld),
     ) {
         if (canRight) {
+            if (onSwipeReplyHeld != null) {
+                CircularProgressIndicator(
+                    progress = { drag.holdProgress },
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = Color.Transparent,
+                    strokeWidth = 2.5.dp,
+                    modifier = Modifier
+                        .align(AbsoluteAlignment.CenterLeft)
+                        .absolutePadding(left = 4.dp)
+                        .size(40.dp)
+                        .graphicsLayer { alpha = if (drag.holdProgress > 0f) 1f else 0f },
+                )
+            }
             Icon(
                 Icons.AutoMirrored.Filled.Reply,
                 contentDescription = null,
@@ -1583,6 +1618,12 @@ private fun AnswerCard(
                     customActions = listOfNotNull(
                         onSwipeReply?.let { action ->
                             CustomAccessibilityAction(replyLabel) {
+                                action()
+                                true
+                            }
+                        },
+                        onSwipeReplyHeld?.let { action ->
+                            CustomAccessibilityAction(alsoReplyLabel) {
                                 action()
                                 true
                             }
@@ -1963,7 +2004,7 @@ private fun Composer(
     onAddLink: () -> Unit,
     onRemoveLink: () -> Unit,
     onCancelEdit: () -> Unit,
-    onCancelReply: () -> Unit,
+    onCancelReply: (Answer) -> Unit,
     onSend: () -> Unit,
     onSignIn: () -> Unit,
 ) {
@@ -2002,7 +2043,6 @@ private fun Composer(
                         keyboard?.show()
                     }
                 }
-                val replyTo = state.replyTo
                 if (editing != null) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -2011,8 +2051,9 @@ private fun Composer(
                         TextButton(onClick = onCancelEdit) { Text(stringResource(R.string.action_cancel)) }
                     }
                 }
-                // Also while editing (#56): whom the answer replies to, under the "Editing your answer" banner.
-                if (replyTo != null) ReplyBar(replyTo, onCancelReply)
+                // Also while editing (#56): whom the answer replies to, under the "Editing your answer" banner; a bar for
+                // each reply, each with its own ✕ (v0.27).
+                state.replies.forEach { reply -> ReplyBar(reply, onCancel = { onCancelReply(reply) }) }
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     itemVerticalAlignment = Alignment.CenterVertically,

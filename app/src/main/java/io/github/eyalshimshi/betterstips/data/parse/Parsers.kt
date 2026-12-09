@@ -23,6 +23,7 @@ import io.github.eyalshimshi.betterstips.data.model.PenPalAllowance
 import io.github.eyalshimshi.betterstips.data.model.PenPalPost
 import io.github.eyalshimshi.betterstips.data.model.ProfilePage
 import io.github.eyalshimshi.betterstips.data.model.Question
+import io.github.eyalshimshi.betterstips.data.model.QuestionRevision
 import io.github.eyalshimshi.betterstips.data.model.StipsNotification
 import io.github.eyalshimshi.betterstips.data.model.ThanksMessage
 import io.github.eyalshimshi.betterstips.data.model.UnreadCounts
@@ -79,6 +80,7 @@ object Parsers {
             cover = cover(d.str("photo"), extra?.obj("content_image")),
             link = d.text("q_link")?.trim()?.takeIf { it.startsWith("http://") || it.startsWith("https://") },
             userPinned = d.int("user_pinned") == 1,
+            edited = d.bool("revision_flg") == true,
             canEdit = permissions?.bool("edit") ?: false,
             canDelete = permissions?.bool("delete") == true || permissions?.bool("deleteWithoutMsg") == true,
             isOwner = permissions?.bool("itemOwner") ?: false,
@@ -175,6 +177,31 @@ object Parsers {
         AnswerRevision(
             text = before?.text("a")?.trim(),
             links = links,
+            editor = d.str("editor")?.trim()?.takeIf { it.isNotEmpty() },
+            time = StipsTime.parse(d.str("time")),
+            timeText = item.obj("extra")?.text("hebrew_time")?.trim()?.takeIf { it.isNotEmpty() },
+        )
+    }.orEmpty()
+
+    /**
+     * `objectlist` `omniobj_revision.for_item` for a question (v0.27): its earlier versions, newest first. Each keeps,
+     * as JSON in `jsonstring`, the whole question before the edit (`q`, `text_content`, `tagslist`, `q_link`, measured).
+     */
+    fun questionRevisions(data: JsonElement?): List<QuestionRevision> = data.asArray()?.mapNotNull { element ->
+        val item = element.asObject() ?: return@mapNotNull null
+        val d = item.obj("data") ?: return@mapNotNull null
+        val before = d.str("jsonstring")?.let { json ->
+            try {
+                Json.parseToJsonElement(json)
+            } catch (e: Exception) {
+                null
+            }
+        }.asObject()
+        QuestionRevision(
+            title = before?.text("q")?.trim(),
+            body = before?.text("text_content")?.trim(),
+            topics = before?.arr("tagslist")?.mapNotNull { it.decodedText()?.trim()?.takeIf { tag -> tag.isNotEmpty() } },
+            link = if (before != null && before.containsKey("q_link")) before.text("q_link")?.trim().orEmpty() else null,
             editor = d.str("editor")?.trim()?.takeIf { it.isNotEmpty() },
             time = StipsTime.parse(d.str("time")),
             timeText = item.obj("extra")?.text("hebrew_time")?.trim()?.takeIf { it.isNotEmpty() },

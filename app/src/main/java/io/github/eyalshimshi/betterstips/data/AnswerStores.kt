@@ -55,14 +55,27 @@ class ChatReadMarks(context: Context) {
     }
 }
 
-/** Which answer each of the user's easy replies points at, so its carets can be corrected after posting (v0.10). */
+/**
+ * Which answers each of the user's easy replies points at, so its carets can be corrected after posting (v0.10). One
+ * target is kept as a number, as before; two (v0.27, a held swipe) as "id,id".
+ */
 class ReplyTargets(context: Context) {
     private val prefs = context.getSharedPreferences("reply_targets", Context.MODE_PRIVATE)
 
-    fun target(answerId: Long): Long? = prefs.getLong(answerId.toString(), 0L).takeIf { it > 0 }
+    fun target(answerId: Long): Long? = targets(answerId).firstOrNull()
 
-    fun remember(answerId: Long, targetId: Long) {
-        prefs.edit().putLong(answerId.toString(), targetId).apply()
+    /** The answers [answerId] replies to, in the order of its pointers. */
+    fun targets(answerId: Long): List<Long> = decode(prefs.all[answerId.toString()])
+
+    fun remember(answerId: Long, targetId: Long) = remember(answerId, listOf(targetId))
+
+    fun remember(answerId: Long, targets: List<Long>) {
+        val key = answerId.toString()
+        when (targets.size) {
+            0 -> prefs.edit().remove(key).apply()
+            1 -> prefs.edit().remove(key).putLong(key, targets[0]).apply()
+            else -> prefs.edit().remove(key).putString(key, targets.joinToString(",")).apply()
+        }
         keepNewest(prefs, MAX)
     }
 
@@ -74,8 +87,15 @@ class ReplyTargets(context: Context) {
     /** Signing out forgets this account's replies (#14). */
     fun clear() = prefs.edit().clear().apply()
 
-    private companion object {
-        const val MAX = 300
+    companion object {
+        private const val MAX = 300
+
+        /** What [remember] kept: a number, or numbers joined by commas. Pure. */
+        fun decode(value: Any?): List<Long> = when (value) {
+            is Long -> listOfNotNull(value.takeIf { it > 0 })
+            is String -> value.split(',').mapNotNull { it.trim().toLongOrNull()?.takeIf { id -> id > 0 } }
+            else -> emptyList()
+        }
     }
 }
 

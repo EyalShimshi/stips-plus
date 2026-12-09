@@ -37,6 +37,9 @@ enum class ProfileMessage {
 
     /** Stips said "success" but kept the old photo (#46): its upload says so even when it saved nothing. */
     PhotoNotSaved,
+
+    /** The profile photo was removed (v0.27). */
+    PhotoRemoved,
 }
 
 /** A list read page by page (thanks wall, flowered answers). */
@@ -262,6 +265,22 @@ class UserProfileViewModel(
 
     fun consumeMessage() {
         _state.update { it.copy(message = null) }
+    }
+
+    /** Removes the profile photo (v0.27), as the site's "הסרת תמונה" does; the header shows the letter again. */
+    fun removePhoto() {
+        viewModelScope.launch {
+            _state.update { it.copy(busy = true) }
+            try {
+                repository.removeProfilePhoto()
+                val profile = attempt { repository.userProfile(userId) }.getOrNull()
+                _state.update { s -> s.copy(busy = false, profile = profile ?: s.profile?.copy(photoStamp = null), message = ProfileMessage.PhotoRemoved) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.update { it.copy(busy = false, message = ProfileMessage.Failed) }
+            }
+        }
     }
 
     private fun <T> Paged<T>.appended(result: Result<List<T>>, page: Int, id: (T) -> Long): Paged<T> {

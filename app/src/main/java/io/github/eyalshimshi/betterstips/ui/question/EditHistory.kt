@@ -41,6 +41,8 @@ import androidx.compose.ui.unit.dp
 import io.github.eyalshimshi.betterstips.R
 import io.github.eyalshimshi.betterstips.data.model.Answer
 import io.github.eyalshimshi.betterstips.data.model.AnswerRevision
+import io.github.eyalshimshi.betterstips.data.model.Question
+import io.github.eyalshimshi.betterstips.data.model.QuestionRevision
 import io.github.eyalshimshi.betterstips.ui.components.ErrorCard
 import io.github.eyalshimshi.betterstips.ui.components.LinkifiedText
 import io.github.eyalshimshi.betterstips.ui.components.LocalAppContainer
@@ -107,6 +109,147 @@ internal fun EditHistorySheet(answer: Answer, onDismiss: () -> Unit) {
                     EditHistory.versions(answer.text, answer.links, revisions).forEach { version ->
                         VersionCard(version, answer)
                     }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * An edited question's history (v0.27), as the site's "גרסאות קודמות" for a question: every version, newest first, with
+ * its title, words, topics and attached link, who made the edit ("נערך על ידי השואל", "… נאמן") and when.
+ */
+@Composable
+internal fun QuestionHistorySheet(question: Question, onDismiss: () -> Unit) {
+    val container = LocalAppContainer.current
+    var attempt by remember { mutableIntStateOf(0) }
+    val result by produceState<Result<List<QuestionRevision>>?>(initialValue = null, question.id, attempt) {
+        value = null
+        value = try {
+            Result.success(container.repository.questionRevisions(question.id))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(
+            Modifier
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                stringResource(R.string.edit_history),
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.padding(horizontal = 8.dp),
+            )
+            val loaded = result
+            when {
+                loaded == null -> Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(32.dp),
+                    contentAlignment = Alignment.Center,
+                ) { CircularProgressIndicator() }
+                loaded.isFailure -> ErrorCard(
+                    (loaded.exceptionOrNull() ?: IllegalStateException()).asApiException(),
+                    onRetry = { attempt++ },
+                    notFound = R.string.error_not_found_question,
+                )
+                else -> {
+                    val revisions = loaded.getOrDefault(emptyList())
+                    if (revisions.isEmpty()) {
+                        Text(
+                            stringResource(R.string.edit_history_question_empty),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 8.dp),
+                        )
+                    }
+                    EditHistory.questionVersions(question, revisions).forEach { version ->
+                        QuestionVersionCard(version, question)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuestionVersionCard(version: EditHistory.QuestionVersion, question: Question) {
+    val uriHandler = LocalUriHandler.current
+    Card(
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = if (version.current) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+        ),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                stringResource(
+                    when {
+                        version.current -> R.string.edit_history_now
+                        version.original -> R.string.edit_history_original
+                        else -> R.string.edit_history_earlier
+                    },
+                ),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            val by = version.editedBy
+            val parts = if (by == null) {
+                listOf(stringResource(R.string.edit_history_asked), agoText(question.postedAt))
+            } else {
+                listOf(
+                    stringResource(
+                        when (by) {
+                            EditHistory.Editor.Owner -> R.string.edit_history_by_asker
+                            EditHistory.Editor.Moderator -> R.string.edit_history_by_moderator
+                            EditHistory.Editor.Stips -> R.string.edit_history_by_stips
+                            EditHistory.Editor.Unknown -> R.string.edit_history_by_unknown
+                        },
+                    ),
+                    version.editedAt?.let { agoText(it) } ?: version.editedAtText.orEmpty(),
+                )
+            }
+            val line = parts.filter { it.isNotBlank() }.joinToString(" · ")
+            Text(line, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                version.title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+            if (version.body.isNotBlank()) LinkifiedText(version.body, style = MaterialTheme.typography.bodyLarge)
+            if (version.topics.isNotEmpty()) {
+                Text(
+                    version.topics.joinToString("  ") { "#$it" },
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            version.link?.let { url ->
+                Row(
+                    Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { uriHandler.openUri(url) },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Outlined.Link, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        Links.host(url),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        textDecoration = TextDecoration.Underline,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
         }

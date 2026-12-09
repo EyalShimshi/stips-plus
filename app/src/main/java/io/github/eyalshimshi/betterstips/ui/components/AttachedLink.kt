@@ -24,18 +24,21 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.eyalshimshi.betterstips.util.Links
+import io.github.eyalshimshi.betterstips.util.MediaLinks
 import io.github.eyalshimshi.betterstips.util.Vocaroo
 
 /**
  * A link attached to a question or an answer, always shown as the link (v0.26, the owner's ask). A tap opens it as
  * every link in the app does (AppRoot's link handler): a picture in the app's viewer (#15), a Stips link in the app, a
- * Vocaroo recording in its voice-note row, which sits right below the link, anything else in the browser. A title
- * written for it shows with the link's real site after it, so it can't pass for another site (#14).
+ * Vocaroo recording in its voice-note row, which sits right below the link, a YouTube or Spotify link in its app, with
+ * its card below the link (v0.27), anything else in the browser. A title written for it shows with the link's real site
+ * after it, so it can't pass for another site (#14).
  */
 @Composable
 fun AttachedLink(url: String, title: String?, style: TextStyle, modifier: Modifier = Modifier) {
     val uriHandler = LocalUriHandler.current
     val recording = remember(url) { Vocaroo.recording(url) }
+    val media = remember(url) { MediaLinks.classify(url) }
     val host = remember(url) { Links.host(url) }
     Column(modifier) {
         Row(
@@ -62,5 +65,6 @@ fun AttachedLink(url: String, title: String?, style: TextStyle, modifier: Modifi
             }
         }
         if (recording != null) VoiceNoteRow(recording)
+        if (media != null) MediaLinkCard(media, Modifier.padding(top = 2.dp, bottom = 4.dp))
     }
 }

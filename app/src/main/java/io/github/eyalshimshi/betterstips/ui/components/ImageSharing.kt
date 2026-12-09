@@ -22,8 +22,8 @@ import java.io.File
 
 /**
  * Copying and sharing the picture in the viewer as a picture (#43): its bytes from the image cache (or loaded again),
- * written under the app's cache in "shared/", which a FileProvider lets the clipboard or the chosen app read. Pictures
- * only; nothing here installs anything, nor may the app ask to (D-145).
+ * written under the app's cache in "shared/", which a FileProvider lets the clipboard or the chosen app read. Pictures,
+ * and since v0.27 a chat exported as text ([sharedDir]); nothing here installs anything, nor may the app ask to (D-145).
  */
 object ImageSharing {
     private const val DIR = "shared"
@@ -34,15 +34,20 @@ object ImageSharing {
     /** The FileProvider's authority, as the manifest declares it. */
     fun authority(context: Context): String = context.packageName + ".files"
 
+    /** The folder the FileProvider shares, without the files shared over an hour ago. Blocking: call it off the main thread. */
+    fun sharedDir(context: Context): File {
+        val dir = File(context.cacheDir, DIR).apply { mkdirs() }
+        val now = System.currentTimeMillis()
+        dir.listFiles()?.filter { now - it.lastModified() > KEEP_MS }?.forEach { it.delete() }
+        return dir
+    }
+
     /** The picture at [url] as a file another app may read, and its MIME type; null when it can't be had. */
     suspend fun prepare(context: Context, loader: ImageLoader, url: String): Pair<Uri, String>? = withContext(Dispatchers.IO) {
         try {
             val bytes = cachedBytes(loader, url) ?: loadedBytes(context, loader, url) ?: return@withContext null
             val mime = ImageFiles.mimeOf(bytes.copyOf(minOf(bytes.size, 16))) ?: "image/jpeg"
-            val dir = File(context.cacheDir, DIR).apply { mkdirs() }
-            val now = System.currentTimeMillis()
-            dir.listFiles()?.filter { now - it.lastModified() > KEEP_MS }?.forEach { it.delete() }
-            val file = File(dir, "stips-plus-$now.${ImageFiles.extensionOf(mime)}")
+            val file = File(sharedDir(context), "stips-plus-${System.currentTimeMillis()}.${ImageFiles.extensionOf(mime)}")
             file.writeBytes(bytes)
             FileProvider.getUriForFile(context, authority(context), file) to mime
         } catch (e: CancellationException) {

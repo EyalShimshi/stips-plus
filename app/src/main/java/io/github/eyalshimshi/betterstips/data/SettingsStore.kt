@@ -87,7 +87,7 @@ data class Motion(
 }
 
 /** What swiping a question in a list does (#18); [PrivateReply] messages the asker about it (v0.18). */
-enum class QuestionSwipe { None, Pin, Follow, PrivateReply, Share, CopyLink, OpenOnSite, Export, Report, Hide, HideUser }
+enum class QuestionSwipe { None, Pin, Follow, PrivateReply, Share, CopyLink, OpenOnSite, Export, History, Report, Hide, HideUser }
 
 /**
  * What swiping an answer to the left does (#18); swiping it to the right replies (easy reply). [PrivateReply] messages

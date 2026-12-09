@@ -27,6 +27,9 @@ Stips+ is an independent Android app for [Stips](https://stips.co.il), not affil
 | Crash reports | App-private storage | Only until you copy or report one; nothing is sent by itself |
 | Recent searches | App-private storage | The last 10 question searches, on this phone only: never in backups. *Clear* in search forgets them, and a long press forgets one |
 | Drafts in chats | App-private storage | What you typed in a chat and haven't sent, per account, on this phone only: never in backups. Sending it clears it, and signing out deletes them all (since v0.27) |
+| Answer drafts | App-private storage | An answer you typed and haven't posted, with its link and replies, per account and question, on this phone only: never in backups. Posting it clears it, and signing out deletes them all (since v0.27) |
+| Chats marked unread | App-private storage | Which chats you marked unread by hand, per account, on this phone only: never in backups; signing out deletes them (since v0.27) |
+| An exported chat | The app's cache folder | Only after you tap *Export chat*: the text file you share, readable by the app you share it with, deleted after an hour (since v0.27) |
 
 ## Where else it connects
 
@@ -34,6 +37,8 @@ Only `stips.co.il` ever gets your session. Every other connection is made withou
 
 - `cdn.stips.co.il` and `images.unsplash.com`, for question photos and profile pictures.
 - `ibb.co`, `i.ibb.co`, `i.imgur.com` and `i.postimg.cc`, only when you open a picture link.
+- `www.pinterest.com`, `pin.it`, `api.pinterest.com` and `i.pinimg.com`, only when you open a Pinterest link (since v0.27): Pinterest's short answer about the pin, then the picture. A pin.it link's redirects are followed only while they stay on Pinterest.
+- `www.youtube.com`, `open.spotify.com`, `i.ytimg.com` and Spotify's image servers (`i.scdn.co`, `mosaic.scdn.co`, `*.spotifycdn.com`), when a YouTube or Spotify link's card shows (since v0.27): the card asks the site for the title and picture as soon as it's on screen, so YouTube or Spotify sees your phone's address then, as when a browser shows a link preview. With images off, no picture is loaded.
 - `media.vocaroo.com` and `media1.vocaroo.com`, only when you press ▶ on a Vocaroo recording.
 - `api.github.com` and `raw.githubusercontent.com`, to check for a new version and for announcements.
 - `github.com`, only when you tap *Update*.
@@ -49,7 +54,7 @@ Settings → Privacy and safety has these, since v0.25:
 - **Block screenshots:** no screenshots or screen recordings of the app.
 - **Lock chats:** the Chats tab, every chat and sending to chats open only with your fingerprint, face or screen lock (Android's own prompt). They lock again after the time you choose away from the app. Turning the lock off asks too. While it's on, the chats widget shows names and unread counts without the messages, and from Android 13 chats stay out of recent apps.
 
-The lock guards the screen, not the files: it stops someone holding your unlocked phone, not someone with root. Phone notifications for messages follow Android's lock-screen settings.
+The lock guards the screen, not the files: it stops someone holding your unlocked phone, not someone with root. Phone notifications for messages follow Android's lock-screen settings. Since v0.27 a message's notification can be answered or marked read from the shade; with the lock on, Android asks to unlock the phone first (Android 12 and later), and before Android 12 those buttons aren't there. They reach only Stips+'s own receiver, which other apps can't call.
 
 ## Rooted phones
 
@@ -95,6 +100,7 @@ Stips+ isn't made, checked or endorsed by Stips. It's free software under the [G
 - **לאן זה מדבר:** רק לכתובת `https://stips.co.il/api`, אותה כתובת שהאתר עצמו קורא לה, ותמיד בחיבור מוצפן (HTTPS). אין שרת שלנו באמצע, ואין פרסומות או מעקב משלנו.
 - **הסיסמה** נשלחת לסטיפס פעם אחת ולא נשמרת. נשמר רק אסימון ההתחברות, מוצפן במפתח של מאגר המפתחות של אנדרואיד, שלא יוצא מהטלפון.
 - **חיפוש שאלות** עובר דרך מנוע החיפוש של גוגל שהאתר של סטיפס עצמו משתמש בו, כך שמילות החיפוש נשלחות לגוגל, כמו כשמחפשים באתר, וגוגל עשוי להציג שם מודעות משלו. החיפושים האחרונים נשמרים רק בטלפון.
+- **קישורים של יוטיוב וספוטיפיי** מוצגים ככרטיס עם תמונה וכותרת, שנטענים מיוטיוב או מספוטיפיי ברגע שהכרטיס על המסך. קישור של פינטרסט נפתח בתמונה עצמה, מפינטרסט, רק כשלוחצים עליו. הטיוטות (בשיחות ובתשובות) נשמרות רק בטלפון.
 - **בהגדרות, בעמוד פרטיות ובטיחות:** הסתרה באפליקציות האחרונות, חסימת צילומי מסך, ונעילת השיחות בטביעת אצבע, בזיהוי פנים או בנעילת המסך.
 - **בטלפון עם רוט** כל אפליקציה חשופה, גם הרשמית וגם הדפדפן. Stips+ לא מעמיד פנים שזה אחרת.
 - **כל גרסה** נבנית ב-GitHub מהקוד הפתוח, עם אישור חתום שאפשר לבדוק (`gh attestation verify`), וחתומה תמיד באותו מפתח.

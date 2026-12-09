@@ -105,6 +105,8 @@ data class Question(
     val canReport: Boolean = false,
     /** Whether the signed-in user pinned it (`user_pinned == 1`). */
     val userPinned: Boolean = false,
+    /** Stips kept earlier versions of it (`revision_flg`): it was edited, and its history can be shown (v0.27). */
+    val edited: Boolean = false,
     /** The item as Stips sent it (compact JSON), for expert mode (#8). */
     val raw: String? = null,
 ) {
@@ -160,6 +162,21 @@ data class AnswerRevision(
     val editor: String?,
     val time: Instant?,
     /** Stips' Hebrew time for the edit ("לפני 5 דקות"), when it sends no exact one. */
+    val timeText: String?,
+)
+
+/**
+ * One of a question's earlier versions (`omniobj_revision.for_item` with "ask", v0.27), newest first: the question as it
+ * was before an edit (Stips keeps the whole of it), who made that edit, and when. A field it doesn't have is null.
+ */
+data class QuestionRevision(
+    val title: String?,
+    val body: String?,
+    val topics: List<String>?,
+    /** The attached link before the edit: "" when there was none, null when Stips didn't say. */
+    val link: String?,
+    val editor: String?,
+    val time: Instant?,
     val timeText: String?,
 )
 

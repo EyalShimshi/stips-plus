@@ -9,6 +9,7 @@ import coil.ImageLoader
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import io.github.eyalshimshi.betterstips.data.AnonymousAnswers
+import io.github.eyalshimshi.betterstips.data.AnswerDrafts
 import io.github.eyalshimshi.betterstips.data.Announcements
 import io.github.eyalshimshi.betterstips.data.AppUpdates
 import io.github.eyalshimshi.betterstips.data.TagFeedStore
@@ -19,9 +20,11 @@ import io.github.eyalshimshi.betterstips.data.ChannelsSource
 import io.github.eyalshimshi.betterstips.data.ChatDrafts
 import io.github.eyalshimshi.betterstips.data.ChatLock
 import io.github.eyalshimshi.betterstips.data.ChatReadMarks
+import io.github.eyalshimshi.betterstips.data.ChatUnreadMarks
 import io.github.eyalshimshi.betterstips.data.FeedCache
 import io.github.eyalshimshi.betterstips.data.ImageLinkResolver
 import io.github.eyalshimshi.betterstips.data.LinkPreviews
+import io.github.eyalshimshi.betterstips.data.MediaPreviews
 import io.github.eyalshimshi.betterstips.data.Tutorials
 import io.github.eyalshimshi.betterstips.data.PinnedChats
 import io.github.eyalshimshi.betterstips.data.ReadMarks
@@ -45,6 +48,7 @@ import io.github.eyalshimshi.betterstips.diag.NetLog
 import io.github.eyalshimshi.betterstips.util.StipsEmoji
 import io.github.eyalshimshi.betterstips.widget.ChatsWidgetFeed
 import io.github.eyalshimshi.betterstips.widget.HotWidgetFeed
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -138,6 +142,9 @@ class AppContainer(private val app: Application) {
     /** Which picture an image link shows (#15): imgbb's small oEmbed answers, without cookies. */
     val imageLinks = ImageLinkResolver(imageClient)
 
+    /** What the cards for YouTube and Spotify links show (v0.27): their sites' oEmbed answers, without cookies. */
+    val mediaPreviews: MediaPreviews by lazy { MediaPreviews(imageClient) }
+
     /** What the cards for Stips question and profile links in chats show (v0.18), once per session each. */
     val linkPreviews = LinkPreviews(repository)
 
@@ -173,6 +180,31 @@ class AppContainer(private val app: Application) {
 
     /** What was typed in each chat and not sent yet (#57), on this phone only; read when chats first open. */
     val chatDrafts: ChatDrafts by lazy { ChatDrafts(app, appScope) }
+
+    /** Answers being written and not posted yet (v0.27), on this phone only; read when a question first opens. */
+    val answerDrafts: AnswerDrafts by lazy { AnswerDrafts(app, appScope) }
+
+    /** Chats marked unread by hand (v0.27), on this phone only. */
+    val chatUnreadMarks: ChatUnreadMarks by lazy { ChatUnreadMarks(app) }
+
+    /**
+     * Marks the chat with [userId] read (v0.27), from Chats' menu or a message notification: reading its first page is
+     * what marks it read on Stips, as opening it does. Its notification and any unread mark go, and the counts follow.
+     */
+    suspend fun markChatRead(userId: Long) {
+        val thread = repository.thread(userId, beforeId = null)
+        repository.chatRead(userId)
+        thread.messages.lastOrNull()?.let { chatReadMarks.markSeen(userId, it.id) }
+        session.session.value.userId?.let { chatUnreadMarks.mark(it, userId, false) }
+        io.github.eyalshimshi.betterstips.notify.Notifier.clearChat(app, userId)
+        try {
+            repository.unreadCounts()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // The next check brings the counts.
+        }
+    }
 
     val imageLoader: ImageLoader = ImageLoader.Builder(app)
         .okHttpClient(imageClient)
@@ -210,6 +242,8 @@ class AppContainer(private val app: Application) {
         replyTargets.clear()
         seenNotifications.clear()
         chatDrafts.clear()
+        answerDrafts.clear()
+        chatUnreadMarks.clear()
         // The feeds' kept lists carry the account's pins and safe filter (v0.24).
         tagLists.clear()
     }

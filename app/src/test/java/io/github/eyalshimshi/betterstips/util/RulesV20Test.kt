@@ -44,8 +44,8 @@ class RulesV20Test {
     fun app_neverInstallsAppsItself() {
         val manifest = source("AndroidManifest.xml").readText()
         assertFalse("asks to install apps", Regex("<uses-permission[^>]*REQUEST_INSTALL_PACKAGES").containsMatchIn(manifest))
-        // A FileProvider is back in v0.23, for pictures only (#43, D-160): it lets another app read the cache's
-        // "shared" folder, where the viewer writes the picture being copied or shared, and nothing else.
+        // A FileProvider is back in v0.23, for pictures (#43, D-160), and for exported chats since v0.27: it lets another
+        // app read the cache's "shared" folder, where what's being copied or shared is written, and nothing else.
         if (manifest.contains("androidx.core.content.FileProvider")) {
             val paths = source("res/xml/shared_files.xml").readText()
             assertTrue("the shared pictures' folder", paths.contains("<cache-path name=\"shared\" path=\"shared/\""))

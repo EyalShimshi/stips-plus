@@ -9,6 +9,7 @@ import io.github.eyalshimshi.betterstips.data.PinnedChats
 import io.github.eyalshimshi.betterstips.data.SessionStore
 import io.github.eyalshimshi.betterstips.data.StipsRepository
 import io.github.eyalshimshi.betterstips.data.api.ApiException
+import io.github.eyalshimshi.betterstips.data.api.RateGuard
 import io.github.eyalshimshi.betterstips.data.model.Author
 import io.github.eyalshimshi.betterstips.data.model.ChatMessage
 import io.github.eyalshimshi.betterstips.data.model.Conversation
@@ -23,6 +24,7 @@ import io.github.eyalshimshi.betterstips.util.StipsEmoji
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -111,6 +113,13 @@ class ChatsViewModel(private val repository: StipsRepository, session: SessionSt
     }
 
     fun refresh() = load(refreshing = true)
+
+    /** A chat marked read from Chats' menu (v0.27): its count goes at once; Stips is told by the screen. */
+    fun markedRead(userId: Long) {
+        _state.update { s ->
+            s.copy(conversations = s.conversations.map { if (it.other.userId == userId) it.copy(unread = 0) else it })
+        }
+    }
 
     fun retry() = load(refreshing = false)
 
@@ -268,6 +277,10 @@ data class ConversationUiState(
     val unread: UnreadMark? = null,
     /** A one-time message for the snackbar. */
     val notice: ChatNotice? = null,
+    /** "Export chat" (v0.27): how many messages are in while the whole chat loads; null when not exporting. */
+    val exportLoaded: Int? = null,
+    /** The whole chat, loaded for exporting, until the screen has written and shared it. */
+    val exportReady: List<ChatMessage>? = null,
 )
 
 enum class ChatNotice { Reported, Failed }
@@ -506,6 +519,53 @@ class ConversationViewModel(
 
     fun consumeNotice() {
         _state.update { it.copy(notice = null) }
+    }
+
+    private var exportJob: Job? = null
+
+    /**
+     * "Export chat" (v0.27): the whole chat from its first message, for the screen to write as a text file. The pages
+     * before the ones on screen load as the start of the list loads them, one at a time, and only while half the
+     * request budget is left, so the user's own taps never wait for an export.
+     */
+    fun exportChat() {
+        if (exportJob?.isActive == true) return
+        exportJob = viewModelScope.launch {
+            _state.update { it.copy(exportLoaded = it.messages.size, exportReady = null) }
+            try {
+                val shown = _state.value
+                var all = shown.messages.ifEmpty { repository.thread(userId, beforeId = null).messages }
+                // The screen already reached the start: nothing is before it.
+                var more = shown.canLoadEarlier || shown.messages.isEmpty()
+                while (more) {
+                    val oldest = all.firstOrNull()?.id ?: break
+                    while (!RateGuard.paused && !RateGuard.allowBackground()) delay(RateGuard.REFILL_MS)
+                    val merged = ChatRules.merge(all, repository.thread(userId, beforeId = oldest).messages)
+                    more = merged.size > all.size
+                    all = merged
+                    _state.update { it.copy(exportLoaded = all.size) }
+                }
+                // And what came while it loaded.
+                val whole = ChatRules.merge(all, _state.value.messages)
+                _state.update { it.copy(exportLoaded = null, exportReady = whole) }
+            } catch (e: CancellationException) {
+                _state.update { it.copy(exportLoaded = null) }
+                throw e
+            } catch (e: Exception) {
+                _state.update { it.copy(exportLoaded = null, notice = ChatNotice.Failed) }
+            }
+        }
+    }
+
+    fun cancelExport() {
+        exportJob?.cancel()
+        exportJob = null
+        _state.update { it.copy(exportLoaded = null) }
+    }
+
+    /** The screen wrote and shared the export, or couldn't ([failed]). */
+    fun exportHandled(failed: Boolean) {
+        _state.update { it.copy(exportReady = null, notice = if (failed) ChatNotice.Failed else it.notice) }
     }
 
     fun setDraft(text: String) {

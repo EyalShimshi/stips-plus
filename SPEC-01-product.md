@@ -177,7 +177,7 @@ Stips+ is a fast, native Android app for reading and answering questions on [sti
 | F-123 | Pictures from links (#43, v0.23) | P1 | The viewer copies and shares the picture, shares its link, opens the browser (an attached picture link was just *Show image* until v0.26, D-191) |
 | F-124 | New or topics, from any layout (#44, v0.23) | P1 | A *New \| Topics* switch under the hot questions; *Profile photo and bio* in Settings opens your profile |
 | F-125 | Share a question's link (#45, v0.23) | P2 | Sharing a question sends its link only |
-| F-126 | Change your profile photo (#46, v0.23) | P1 | Pick a photo, place it in a circle, save; the app checks that Stips kept it |
+| F-126 | Change your profile photo (#46, v0.23) | P1 | Pick a photo, place it in a circle, save; the app checks that Stips kept it. Stips refused it until v0.27 (D-199) |
 | F-127 | The language switch keeps the direction (#47, v0.23) | P1 | Back to the phone's language, the app stays right-to-left in Hebrew |
 | F-128 | Feeds open at once (v0.24) | P1 | A feed shows its kept questions at once and brings in what's new behind them; a tag Stips can't read never holds it up, and is named; New and Mixed switch without waiting |
 | F-129 | Feeds preloaded (v0.24) | P1 | While the app is open, feeds are brought up to date with requests to spare, so even the first look is ready |
@@ -193,6 +193,14 @@ Stips+ is a fast, native Android app for reading and answering questions on [sti
 | F-139 | Trust you can check (v0.25) | P1 | SECURITY.md, a clearer disclaimer, every APK's provenance and its signing certificate, the thanks |
 | F-140 | Search questions (#51, v0.26) | P1 | Home's bar opens the search screen, unfolding from it (D-189). Words find questions with Stips' own search engine, drawn as the app's rows with their photos (D-188); Google orders them by relevance, newest or oldest, and keeps a time span or a custom range; a tapped question opens in the app, and Back finds the results as they were. As you type: the questions, the topic, topics Stips suggests and people; the empty screen shows recent searches (a long press deletes one). Results open on the tab Settings picks: Questions, Topics or People (D-187) |
 | F-141 | Drafts in chats (#57, v0.27) | P1 | A message typed in a chat and not sent is there again when the chat opens, with its reply and the question it's about; Chats shows "טיוטה:" ("Draft:") and its words in place of the last message. On the phone only, per account; sending clears it, signing out forgets all (D-196) |
+| F-142 | Remove your profile photo (v0.27) | P1 | Your profile's camera button → *Remove photo*, after a confirmation (D-199) |
+| F-143 | A question's edit history (v0.27) | P1 | An edited question's ⋮ → *Edit history*, or a swipe in lists: every version newest first, with its title, words, topics and link, who edited it and when (D-200) |
+| F-144 | Answer drafts (v0.27) | P1 | An answer typed and not posted is there again when the question opens, with its link, its anonymous switch and its replies. On the phone only, per account; posting clears it, signing out forgets all (D-201) |
+| F-145 | Two easy replies (v0.27) | P1 | With a reply started, swipe another answer and hold for 2 seconds (a ring fills around ↩) to reply to both; a quick swipe switches the reply (D-202) |
+| F-146 | Reply from a message's notification (v0.27) | P1 | The notification shows the sender's photo, *Reply* (typed in the shade) and *Mark as read*; with the chats lock on, the phone asks to unlock first (D-203) |
+| F-147 | Mark a chat unread (v0.27) | P1 | Hold a chat → *Mark as unread*: a dot by it, and on the Chats tab, until it's opened or marked read (D-204) |
+| F-148 | Export a chat (v0.27) | P2 | A chat's ⋮ → *Export chat*: all of it as a text file like WhatsApp's, sent to any app (D-205) |
+| F-149 | YouTube, Spotify and Pinterest links (v0.27) | P1 | YouTube and Spotify links in chats and attached to questions and answers get a card with the picture and title, and open their apps; Pinterest pictures open in the viewer (D-206) |
 
 ## 7. Non-functional requirements
 
@@ -201,7 +209,7 @@ Stips+ is a fast, native Android app for reading and answering questions on [sti
 | Speed | Cached feed visible < 300 ms after launch; a network feed page < 1 s on 4G |
 | Size | APK < 10 MB |
 | Data | About 10 KB per feed page and 2 KB per question's answers (plus images, which can be turned off) |
-| Privacy | No analytics, ads or trackers. Network calls only to stips.co.il, cdn.stips.co.il, images.unsplash.com and the user's own browser/share targets |
+| Privacy | No analytics, ads or trackers. Network calls only to stips.co.il, cdn.stips.co.il, images.unsplash.com, the sites SECURITY.md lists (updates, search, and the picture, voice-note and media links a person opens or sees), and the user's own browser/share targets |
 | Security | HTTPS only; session token in app-private storage and excluded from backups, as are the anonymous answers and the chats widget's copy; no permission to install apps (v0.20, D-145) |
 | Accessibility | 48 dp targets, labels on icon buttons, 200% text, TalkBack reads rows as one sentence |
 | Locale | Hebrew (RTL) and English; content direction follows the text |
@@ -211,7 +219,6 @@ Stips+ is a fast, native Android app for reading and answering questions on [sti
 
 - Pinned shortcuts for a single question or chat ("Add to home screen").
 - Follow topics as shelves on Home.
-- Draft answers saved while typing.
 
 ## 9. Assumptions
 

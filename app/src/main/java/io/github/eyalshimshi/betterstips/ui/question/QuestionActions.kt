@@ -92,6 +92,8 @@ class QuestionActions internal constructor(
     internal var onReplyInPrivate: (Question) -> Unit = {}
     internal var reportFor by mutableStateOf<Question?>(null)
     internal var hideUserFor by mutableStateOf<Question?>(null)
+    /** An edited question whose history a swipe opened (v0.27). */
+    internal var historyFor by mutableStateOf<Question?>(null)
     internal var export by mutableStateOf<ExportJob?>(null)
     private var exportWork: Job? = null
 
@@ -113,6 +115,7 @@ class QuestionActions internal constructor(
         authorId = question.author.userId,
         anonymous = question.author.anonymous,
         me = container.session.session.value.userId,
+        edited = question.edited,
     )
 
     fun run(question: Question, action: QuestionSwipe) {
@@ -126,6 +129,7 @@ class QuestionActions internal constructor(
             QuestionSwipe.CopyLink -> copyLink(question)
             QuestionSwipe.OpenOnSite -> openInBrowser(context, question.shareUrl)
             QuestionSwipe.Export -> startExport(question)
+            QuestionSwipe.History -> historyFor = question
             QuestionSwipe.Report -> signedInOnly { reportFor = question }
             QuestionSwipe.Hide -> hide(question, null)
             QuestionSwipe.HideUser -> hideUserFor = question
@@ -335,6 +339,7 @@ fun QuestionActionsHost(snackbar: SnackbarHostState, onSignIn: () -> Unit, conte
             onDismiss = { actions.hideUserFor = null },
         )
     }
+    actions.historyFor?.let { question -> QuestionHistorySheet(question, onDismiss = { actions.historyFor = null }) }
     actions.export?.let { job ->
         val answers = job.answers
         if (answers == null) {
@@ -384,6 +389,7 @@ fun questionSwipeIcon(action: QuestionSwipe, pinned: Boolean = false): ImageVect
     QuestionSwipe.CopyLink -> Icons.Outlined.Link
     QuestionSwipe.OpenOnSite -> Icons.Outlined.OpenInBrowser
     QuestionSwipe.Export -> Icons.Outlined.ContentCopy
+    QuestionSwipe.History -> Icons.Outlined.History
     QuestionSwipe.Report -> Icons.Outlined.Flag
     QuestionSwipe.Hide -> Icons.Outlined.VisibilityOff
     QuestionSwipe.HideUser -> Icons.Outlined.Block
@@ -426,6 +432,7 @@ fun questionSwipeLabel(action: QuestionSwipe): Int = when (action) {
     QuestionSwipe.CopyLink -> R.string.swipe_copy_link
     QuestionSwipe.OpenOnSite -> R.string.action_open_site
     QuestionSwipe.Export -> R.string.export_thread
+    QuestionSwipe.History -> R.string.edit_history
     QuestionSwipe.Report -> R.string.report_question
     QuestionSwipe.Hide -> R.string.hide_question
     QuestionSwipe.HideUser -> R.string.hide_user_content
