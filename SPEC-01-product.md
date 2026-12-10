@@ -200,7 +200,7 @@ Stips+ is a fast, native Android app for reading and answering questions on [sti
 | F-146 | Reply from a message's notification (v0.27) | P1 | The notification shows the sender's photo, *Reply* (typed in the shade) and *Mark as read*; with the chats lock on, the phone asks to unlock first (D-203) |
 | F-147 | Mark a chat unread (v0.27) | P1 | Hold a chat → *Mark as unread*: a dot by it, and on the Chats tab, until it's opened or marked read (D-204) |
 | F-148 | Export a chat (v0.27) | P2 | A chat's ⋮ → *Export chat*: all of it as a text file like WhatsApp's, sent to any app (D-205) |
-| F-149 | YouTube, Spotify and Pinterest links (v0.27) | P1 | YouTube and Spotify links in chats and attached to questions and answers get a card with the picture and title, and open their apps; Pinterest pictures open in the viewer (D-206) |
+| F-149 | YouTube, Spotify and Pinterest links (v0.27) | P1 | YouTube and Spotify links in chats, attached to questions and answers, and in the text of questions, answers, pen-pal posts and thanks walls (right below the line with the link) get a card with the picture and title, and open their apps; Pinterest pictures open in the viewer (D-206, D-207) |
 
 ## 7. Non-functional requirements
 

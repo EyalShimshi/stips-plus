@@ -1645,7 +1645,8 @@ private fun Bubble(
                     }
                     shown.target?.let { ChatLinkCard(it, content, openMenu) }
                     media?.let { MediaLinkCard(it, content = content, onLongClick = openMenu) }
-                    // A Vocaroo recording plays in the bubble, right below the line with its link (v0.26).
+                    // A Vocaroo recording plays in the bubble, right below the line with its link (v0.26). A YouTube or
+                    // Spotify card is the one above the words, not below the line as in other texts (v0.27).
                     if (shown.body.isNotBlank() || shown.target == null) {
                         TextWithVoiceNotes(
                             shown.body,
@@ -1657,6 +1658,7 @@ private fun Bubble(
                             tint = content,
                             textColor = content.copy(alpha = 0.7f),
                             menu = false,
+                            cards = false,
                         )
                     }
                 }

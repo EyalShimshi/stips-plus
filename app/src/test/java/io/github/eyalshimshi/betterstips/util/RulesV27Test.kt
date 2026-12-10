@@ -30,7 +30,8 @@ import java.time.ZoneId
 /**
  * v0.27: replying while editing an answer (#56), drafts in chats (#57) and carets in quotes as text (D-195 to D-197);
  * then the profile photo, a question's edit history, answer drafts, two easy replies, notification actions, chats
- * marked unread, exporting a chat, and YouTube, Spotify and Pinterest links (D-199 to D-206).
+ * marked unread, exporting a chat, and YouTube, Spotify and Pinterest links (D-199 to D-206), with cards for links in
+ * a text (D-207).
  */
 class RulesV27Test {
     private fun source(path: String): File = listOf(File("src/main/$path"), File("app/src/main/$path")).first { it.exists() }
@@ -381,5 +382,42 @@ class RulesV27Test {
         assertTrue(ImageLinks.isPinterestAddress("https://api.pinterest.com/url_shortener/abc/redirect/"))
         assertFalse("never followed off Pinterest", ImageLinks.isPinterestAddress("https://evil.example/pin/1/"))
         assertFalse(ImageLinks.isPinterestAddress("http://www.pinterest.com/pin/1/"))
+    }
+
+    // --- Cards for links in a text, right below their line (D-207) ---
+
+    private fun embedded(text: String, cards: Boolean = true): List<Pair<String, List<String>>> =
+        LinkEmbeds.pieces(text, cards).map { piece ->
+            text.substring(piece.range) to piece.embeds.map { embed ->
+                when (embed) {
+                    is LinkEmbeds.Embed.Voice -> "voice " + embed.recording.id
+                    is LinkEmbeds.Embed.Card -> "card " + embed.media.canonical
+                }
+            }
+        }
+
+    @Test
+    fun linkEmbeds_aCardRightBelowItsLink() {
+        val short = "https://youtube.com/shorts/OjZOgRSITlU?si=e7pZQp4AmtjslgzC"
+        val video = "https://www.youtube.com/watch?v=OjZOgRSITlU"
+        assertEquals(
+            "question 19808148: a Short in the text, which had no card",
+            listOf(short to listOf("card $video"), "אני מדברת על הספר לא על הילד" to emptyList<String>()),
+            embedded("$short\nאני מדברת על הספר לא על הילד"),
+        )
+        val song = "https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT"
+        val voice = "https://voca.ro/1lVEipfjSTbW"
+        assertEquals(
+            "rows and cards in their links' order, each below its own line",
+            listOf("$song $voice" to listOf("card $song", "voice 1lVEipfjSTbW"), "ו-$short" to listOf("card $video")),
+            embedded("$song $voice\nו-$short"),
+        )
+        assertEquals("a video once, whatever its address", listOf(short to listOf("card $video"), video to emptyList<String>()), embedded("$short\n$video"))
+        assertEquals("chat bubbles: their card is above the words", listOf("$song $voice" to listOf("voice 1lVEipfjSTbW")), embedded("$song $voice", cards = false))
+        val many = (1..4).map { "https://youtu.be/aaaaaaaaaa$it" }
+        val pieces = embedded(many.joinToString("\n"))
+        assertEquals(MediaLinks.MAX_PER_TEXT, pieces.count { it.second.isNotEmpty() })
+        assertEquals("past the most cards, links stay links", many.last() to emptyList<String>(), pieces.last())
+        assertEquals("no links: the text as it is", listOf("שלום" to emptyList<String>()), embedded(" שלום\n"))
     }
 }

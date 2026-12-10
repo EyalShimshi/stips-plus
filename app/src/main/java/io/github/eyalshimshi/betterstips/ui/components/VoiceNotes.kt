@@ -63,14 +63,16 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavBackStackEntry
 import io.github.eyalshimshi.betterstips.R
 import io.github.eyalshimshi.betterstips.data.VoicePlayer
+import io.github.eyalshimshi.betterstips.util.LinkEmbeds
 import io.github.eyalshimshi.betterstips.util.Vocaroo
 
 /**
- * [text] with a voice-note row for each Vocaroo recording right below the line with its link (v0.26), as a voice
- * message in WhatsApp: ▶ loads and plays it right there, and nothing is read before. The link stays, so it's clear
- * which one plays. A text without recordings is just [LinkifiedText], [targets] (reply pointers) and all. [tint]
- * colors the rows' button and bar, [textColor] their time, [rowModifier] sizes them; [menu] adds ⋮ with the link
- * (chat bubbles have their own long press).
+ * [text] with what its links bring right below the line with each (D-192, D-207): a voice-note row for each Vocaroo
+ * recording (v0.26), as a voice message in WhatsApp (▶ loads and plays it right there, and nothing is read before), and
+ * with [cards] a card for each YouTube or Spotify link (v0.27; chat bubbles show theirs above the words instead). The
+ * link stays, so it's clear which one it's about. A text without any is just [LinkifiedText], [targets] (reply
+ * pointers) and all. [tint] colors the rows' button and bar, [textColor] their time, [rowModifier] sizes them; [menu]
+ * adds ⋮ with the link (chat bubbles have their own long press).
  */
 @Composable
 fun TextWithVoiceNotes(
@@ -84,9 +86,10 @@ fun TextWithVoiceNotes(
     tint: Color = MaterialTheme.colorScheme.primary,
     textColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     menu: Boolean = true,
+    cards: Boolean = true,
 ) {
-    val pieces = remember(text) { Vocaroo.pieces(text) }
-    if (pieces.none { it.recordings.isNotEmpty() }) {
+    val pieces = remember(text, cards) { LinkEmbeds.pieces(text, cards) }
+    if (pieces.none { it.embeds.isNotEmpty() }) {
         LinkifiedText(text, style = style, modifier = modifier, selectable = selectable, targets = targets, onTarget = onTarget)
         return
     }
@@ -101,8 +104,23 @@ fun TextWithVoiceNotes(
                     onTarget = onTarget,
                 )
             }
-            piece.recordings.forEach { recording -> VoiceNoteRow(recording, rowModifier, tint = tint, textColor = textColor, menu = menu) }
+            piece.embeds.forEach { embed -> LinkEmbed(embed, rowModifier, tint = tint, textColor = textColor, menu = menu) }
         }
+    }
+}
+
+/** What a link brings below its line (v0.27): a recording's voice-note row, or a video's or song's card. */
+@Composable
+fun LinkEmbed(
+    embed: LinkEmbeds.Embed,
+    rowModifier: Modifier = Modifier,
+    tint: Color = MaterialTheme.colorScheme.primary,
+    textColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    menu: Boolean = true,
+) {
+    when (embed) {
+        is LinkEmbeds.Embed.Voice -> VoiceNoteRow(embed.recording, rowModifier, tint = tint, textColor = textColor, menu = menu)
+        is LinkEmbeds.Embed.Card -> MediaLinkCard(embed.media, Modifier.padding(vertical = 2.dp))
     }
 }
 

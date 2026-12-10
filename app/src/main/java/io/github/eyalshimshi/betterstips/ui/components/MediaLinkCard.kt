@@ -42,8 +42,9 @@ import io.github.eyalshimshi.betterstips.util.MediaLinks
 
 /**
  * The card for a YouTube or Spotify link (v0.27): the video's or the song's picture and title, and the channel, from the
- * site's oEmbed answer, read as the card comes on screen. A tap opens the link in the site's app (AppRoot's link
- * handler). [content] is the color of the words around it (a chat bubble's); [onLongClick] is the bubble's menu there.
+ * site's oEmbed answer, read as the card comes on screen. In chat bubbles, under attached links, and right below a
+ * link's line in a text ([LinkEmbed]). A tap opens the link in the site's app (AppRoot's link handler). [content] is
+ * the color of the words around it (a chat bubble's); [onLongClick] is the bubble's menu there.
  */
 @Composable
 fun MediaLinkCard(

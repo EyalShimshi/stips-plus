@@ -189,7 +189,7 @@ import io.github.eyalshimshi.betterstips.ui.components.FooterNote
 import io.github.eyalshimshi.betterstips.ui.components.ImageViewerDialog
 import io.github.eyalshimshi.betterstips.ui.components.LinkifiedText
 import io.github.eyalshimshi.betterstips.ui.components.TextWithVoiceNotes
-import io.github.eyalshimshi.betterstips.ui.components.VoiceNoteRow
+import io.github.eyalshimshi.betterstips.ui.components.LinkEmbed
 import io.github.eyalshimshi.betterstips.ui.components.LocalAppContainer
 import io.github.eyalshimshi.betterstips.ui.components.LocalReplyInPrivate
 import io.github.eyalshimshi.betterstips.ui.feeds.LocalAddTagToFeed
@@ -239,7 +239,7 @@ import io.github.eyalshimshi.betterstips.util.CredRules
 import io.github.eyalshimshi.betterstips.util.EmojiFilter
 import io.github.eyalshimshi.betterstips.util.Links
 import io.github.eyalshimshi.betterstips.util.ReplyRefs
-import io.github.eyalshimshi.betterstips.util.Vocaroo
+import io.github.eyalshimshi.betterstips.util.LinkEmbeds
 import io.github.eyalshimshi.betterstips.SpecialAccounts
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -1323,13 +1323,14 @@ private fun QuestionHero(
 }
 
 /**
- * The question's text, clamped to [BODY_LINES] lines so the answers start early. A Vocaroo recording's row comes right
- * below the line with its link (v0.26), once that line shows; the lines count the text only.
+ * The question's text, clamped to [BODY_LINES] lines so the answers start early. A Vocaroo recording's row (v0.26) and
+ * a YouTube or Spotify link's card (v0.27, D-207) come right below the line with their link, once that line shows; the
+ * lines count the text only.
  */
 @Composable
 private fun QuestionBody(body: String) {
     var expanded by rememberSaveable { mutableStateOf(false) }
-    val pieces = remember(body) { Vocaroo.pieces(body) }
+    val pieces = remember(body) { LinkEmbeds.pieces(body) }
     // How many lines each piece's text took, folded, and whether it had to be cut: what fits decides what comes next.
     val lines = remember(body) { mutableStateMapOf<Int, Int>() }
     val cut = remember(body) { mutableStateMapOf<Int, Boolean>() }
@@ -1370,7 +1371,7 @@ private fun QuestionBody(body: String) {
                         }
                     }
                 }
-                if (!stopped) piece.recordings.forEach { recording -> VoiceNoteRow(recording) }
+                if (!stopped) piece.embeds.forEach { embed -> LinkEmbed(embed) }
             }
         }
         if (more || expanded) {
@@ -1562,7 +1563,7 @@ private fun AnswerCard(
         if (canRight) {
             if (onSwipeReplyHeld != null) {
                 CircularProgressIndicator(
-                    progress = { drag.holdProgress },
+                    progress = { drag.holdRing },
                     color = MaterialTheme.colorScheme.primary,
                     trackColor = Color.Transparent,
                     strokeWidth = 2.5.dp,
@@ -1708,7 +1709,8 @@ private fun AnswerCard(
                     reply?.inBody?.mapNotNull { (range, index) -> stipsOrder.getOrNull(index)?.let { TextTarget(range, it.id) } }.orEmpty()
                 }
                 val answerBody = reply?.body ?: answer.text
-                // A Vocaroo recording's voice note comes right below the line with its link (v0.26).
+                // A Vocaroo recording's voice note (v0.26) and a YouTube or Spotify link's card (v0.27) come right below
+                // the line with their link.
                 TextWithVoiceNotes(
                     answerBody,
                     style = MaterialTheme.typography.bodyLarge,

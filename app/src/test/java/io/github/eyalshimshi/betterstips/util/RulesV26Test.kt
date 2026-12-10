@@ -295,8 +295,10 @@ class RulesV26Test {
 
     // --- A voice note right below its link (the owner's ask, v0.26) ---
 
-    private fun shown(text: String): List<Pair<String, List<String>>> =
-        Vocaroo.pieces(text).map { text.substring(it.range) to it.recordings.map { recording -> recording.id } }
+    // Since v0.27 LinkEmbeds cuts the text, for YouTube and Spotify cards too (D-207); voice notes are cut as before.
+    private fun shown(text: String): List<Pair<String, List<String>>> = LinkEmbeds.pieces(text).map { piece ->
+        text.substring(piece.range) to piece.embeds.filterIsInstance<LinkEmbeds.Embed.Voice>().map { it.recording.id }
+    }
 
     @Test
     fun vocaroo_rowRightBelowItsLink() {

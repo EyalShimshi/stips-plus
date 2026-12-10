@@ -6,7 +6,7 @@
 - Editing your answer, swipe an answer above it to reply to it: the carets change to point there. The bar under "Editing your answer" shows whom it already replies to, and ✕ takes the reply out.
 - A caret in quotes, like "^", is just a caret, not a reply.
 - See how an edited question looked before: ⋮ → Edit history, or a swipe if you pick it in Settings.
-- YouTube and Spotify links attached to questions and answers show a card with the picture and title; a tap opens the YouTube or Spotify app.
+- YouTube and Spotify links in questions and answers, whether in the text or attached, show a card with the picture and title right below the link, and so do links in pen-pal posts and thanks walls; a tap opens the YouTube or Spotify app.
 - Pinterest links open their picture right in the app, like imgbb's.
 
 **Chats**

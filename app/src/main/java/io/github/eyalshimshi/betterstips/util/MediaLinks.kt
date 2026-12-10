@@ -7,10 +7,10 @@ import java.net.URI
 import java.net.URLEncoder
 
 /**
- * YouTube and Spotify links (v0.27): a card with the video's or the song's picture and title, in chat bubbles and under
- * links attached to questions and answers. The card's words come from each site's oEmbed answer, a few hundred bytes of
- * JSON read without cookies once the card is on screen; a tap opens the link in the site's app when the phone has it.
- * Pure.
+ * YouTube and Spotify links (v0.27): a card with the video's or the song's picture and title, in chat bubbles, under
+ * links attached to questions and answers, and right below a link's line in a text (D-207). The card's words come from
+ * each site's oEmbed answer, a few hundred bytes of JSON read without cookies once the card is on screen; a tap opens
+ * the link in the site's app when the phone has it. Pure.
  */
 object MediaLinks {
     enum class Provider(val label: String) { YouTube("YouTube"), Spotify("Spotify") }
@@ -98,6 +98,19 @@ object MediaLinks {
 
     /** The first YouTube or Spotify link in [text], for its card; null when there's none. */
     fun first(text: String): Media? = Links.find(text).firstNotNullOfOrNull { classify(text.substring(it)) }
+
+    /** The most cards one text shows (v0.27), as with voice notes: a list of links shouldn't turn into a wall of cards. */
+    const val MAX_PER_TEXT = 3
+
+    /**
+     * The YouTube and Spotify links in [text] with where they are (v0.27): each video or song once, at its first link
+     * (a Short and its watch address are one), at most [MAX_PER_TEXT]. [LinkEmbeds.pieces] puts each one's card right
+     * below the line with its link.
+     */
+    fun linked(text: String): List<Pair<IntRange, Media>> =
+        Links.find(text).mapNotNull { range -> classify(text.substring(range))?.let { range to it } }
+            .distinctBy { it.second.canonical }
+            .take(MAX_PER_TEXT)
 
     /**
      * The card in [media]'s oEmbed answer: its title, author and picture. The picture is taken only from the site's own

@@ -1,5 +1,7 @@
 package io.github.eyalshimshi.betterstips.ui.components
 
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animate
@@ -118,6 +120,12 @@ class SwipeDrag internal constructor(
     /** The hold is done: letting go now runs the held action. */
     val held: Boolean get() = holdProgress >= 1f
 
+    /**
+     * How full the hold ring is drawn (v0.27): [holdProgress] through [SwipeHoldEasing], so it eases in and out rather
+     * than filling at one speed; full exactly when the hold is done.
+     */
+    val holdRing: Float get() = SwipeHoldEasing.transform(holdProgress)
+
     internal var canRight = false
     internal var canLeft = false
 
@@ -214,6 +222,14 @@ fun Modifier.swipeToAct(drag: SwipeDrag, onRight: (() -> Unit)?, onLeft: (() -> 
  * found that too slow on dev-50 and asked for 1 second. Still well past a quick swipe's moment at the line.
  */
 const val SWIPE_HOLD_MS = 1_000L
+
+/**
+ * How the hold ring fills (v0.27, the owner's ask for a ring that isn't linear): slowly at first, so a quick swipe
+ * hardly shows it, fastest midway, then settling as the phone ticks. CSS's ease-in-out, whose landing is short: a ring
+ * that looked full long before the hold was done would be let go too soon, and the swipe would switch the reply
+ * instead of adding one.
+ */
+val SwipeHoldEasing: Easing = CubicBezierEasing(0.42f, 0f, 0.58f, 1f)
 
 /**
  * Fills [drag]'s hold ring while it's pulled past the line to the right and [enabled] (v0.27), over [SWIPE_HOLD_MS]; the

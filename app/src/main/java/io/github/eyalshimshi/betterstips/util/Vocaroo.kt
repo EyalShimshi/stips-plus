@@ -35,52 +35,14 @@ object Vocaroo {
     /** The recordings linked in [text], each once, in their order, at most [MAX_PER_TEXT]. */
     fun find(text: String): List<Recording> = linked(text).map { it.second }
 
-    /** A stretch of a text (its [range] in the text, maybe empty) and the recordings whose rows come right after it. */
-    data class Piece(val range: IntRange, val recordings: List<Recording>)
-
     /**
-     * [text] cut so each recording's row comes right below the line with its link (v0.26, the owner's ask: "so it's
-     * clear it's about that link"), the link itself staying in the text: the pieces in order, each ending with a line
-     * that links recordings, then the rest. A recording linked twice gets its row at the first link; past
-     * [MAX_PER_TEXT], links stay links. Spaces and line breaks at a cut are left out; a text without recordings is one
-     * piece.
+     * The recordings linked in [text] with where their links are: each once, at its first link, at most [MAX_PER_TEXT].
+     * [LinkEmbeds.pieces] puts each one's row right below the line with its link (v0.26).
      */
-    fun pieces(text: String): List<Piece> {
-        val linked = linked(text)
-        if (linked.isEmpty()) return listOf(Piece(trimmed(text, 0, text.length), emptyList()))
-        val pieces = mutableListOf<Piece>()
-        var start = 0
-        var next = 0
-        while (next < linked.size) {
-            val newline = text.indexOf('\n', linked[next].first.last + 1)
-            val lineEnd = if (newline < 0) text.length else newline
-            val rows = mutableListOf<Recording>()
-            while (next < linked.size && linked[next].first.first < lineEnd) {
-                rows += linked[next].second
-                next++
-            }
-            pieces += Piece(trimmed(text, start, lineEnd), rows)
-            start = lineEnd
-        }
-        val rest = trimmed(text, start, text.length)
-        if (!rest.isEmpty()) pieces += Piece(rest, emptyList())
-        return pieces
-    }
-
-    /** The recordings linked in [text] with where their links are: each once, at its first link, at most [MAX_PER_TEXT]. */
-    private fun linked(text: String): List<Pair<IntRange, Recording>> =
+    fun linked(text: String): List<Pair<IntRange, Recording>> =
         Links.find(text).mapNotNull { range -> recording(text.substring(range))?.let { range to it } }
             .distinctBy { it.second.id }
             .take(MAX_PER_TEXT)
-
-    /** [start] until [end] in [text] without the spaces and line breaks at either end; empty when that's all it has. */
-    private fun trimmed(text: String, start: Int, end: Int): IntRange {
-        var first = start
-        var last = end
-        while (first < last && text[first].isWhitespace()) first++
-        while (last > first && text[last - 1].isWhitespace()) last--
-        return first until last
-    }
 
     /**
      * Where the recording's MP3 is: first the server Vocaroo's own page picks for the id (its script, Nov 2026: 11

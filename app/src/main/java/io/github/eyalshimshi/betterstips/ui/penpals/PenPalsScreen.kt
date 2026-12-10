@@ -347,7 +347,7 @@ private fun PenPalCard(
             }
             // Links open (v0.24): Stips links in the app, imgbb and other picture links in the viewer (AppRoot's
             // link handler). Not selectable, so a tap anywhere else still opens the chat. A Vocaroo recording's voice
-            // note comes right below the line with its link (v0.26).
+            // note (v0.26) and a YouTube or Spotify link's card (v0.27) come right below the line with their link.
             TextWithVoiceNotes(
                 post.text,
                 style = MaterialTheme.typography.bodyLarge,
