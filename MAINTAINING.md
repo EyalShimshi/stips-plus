@@ -75,7 +75,7 @@ $p = [uri]::EscapeDataString('{"userid":2042,"action":"ans"}')
 
 ## When Stips stops answering (issue #3)
 
-The app keeps a network log: Settings → Diagnostics → Network log (Diagnostics appears once expert mode is on, at the bottom of Settings; Copy, Share, or Report on GitHub, which copies it for pasting). Each line is one request or event:
+The app keeps a network log: Settings → Diagnostics → Network log (Diagnostics appears once expert mode is on, at the bottom of Settings; Copy, Share, or Report on GitHub, which copies it for pasting). Since v0.27 expert mode works only on the developer's account (`SpecialAccounts.DEVELOPER_IDS`, D-208), so other people can't send one: reproduce a reported problem on your own account, or add another developer's id there for a build. Each line is one request or event:
 
 ```
 10:01:02.345  http     objectlist -> 200 | h2 reused #1a2b 104.26.13.211 | 312 ms | 9 KB | ray=… cache=DYNAMIC
@@ -310,6 +310,9 @@ Settings → About → *Downloads* shows, only when you're signed in as Stips+'s
 - **Mark as unread (D-204):** `data/ChatUnreadMarks.kt`, per account, in `chat_unread_marks.txt` in the no-backup folder. `ConversationRow` draws the dot and the menu item, `BottomBar(chatsMarked)` the tab's dot. `AppContainer.markChatRead` is the one way to mark a chat read without opening it (Chats' menu and the notification).
 - **Exporting a chat (D-205):** `ConversationViewModel.exportChat` (the pages back, while `RateGuard.allowBackground`), `util/ChatExport.kt` (the text in WhatsApp's form; `RulesV27Test` checks it) and `ui/chats/ChatExportFile.kt` (writes into `ImageSharing.sharedDir`, shares it as `text/plain`).
 - **Media links (D-206):** `util/MediaLinks.kt` knows YouTube's and Spotify's addresses; `data/MediaPreviews.kt` asks their oEmbed on the image client; `ui/components/MediaLinkCard.kt` draws the card, in `AttachedLink`, in chat bubbles (above the words), and since D-207 right below a link's line in any text that shows voice notes: `MediaLinks.linked` finds them (each video once, `MAX_PER_TEXT`), `util/LinkEmbeds.kt` cuts the text, and `TextWithVoiceNotes` (`cards = false` in chat bubbles, which have theirs) and `QuestionBody` draw each piece's rows and cards (`LinkEmbed`). Pictures come only from the hosts in `MediaLinks.isPicture`: if cards lose their pictures, the site moved them, so add the host there (with a test) and to SECURITY.md and the README's network table. A tap goes through AppRoot's link handler to `openInApp`. If Pinterest pictures stop opening, look at its oEmbed answer's `thumbnail_url` (SPEC-04 §2.21).
+- **Expert mode (D-208):** only accounts in `SpecialAccounts.DEVELOPER_IDS` get it. MainActivity applies `AppSettings.forAccount` to what every screen reads (`LocalAppSettings`); a screen that needs expert mode reads `LocalAppSettings.current.expertMode`, never the store's settings (`RulesV27Test` fails otherwise). The About group shows only for those accounts.
+- **Intents from other apps (D-209):** MainActivity is exported, so anything in an intent can come from any app. A chat link's name is taken only from a tap that carries the install's key (`Notifier.withTapKey` on the app's own `PendingIntent`s, `Notifier.fromOwnTap` when it arrives), as team notices and bell taps already were. A new way into the app that shows something from its intent needs the same.
+- **The ticking clock (D-210):** `LocalNow` holds the clock's state; read it only where a time is drawn (`currentTime`, through `agoText` and `shortAgoText`), or to the minute (`currentMinute`). Reading it at a screen's top redraws the whole screen every second.
 
 ## Data files
 

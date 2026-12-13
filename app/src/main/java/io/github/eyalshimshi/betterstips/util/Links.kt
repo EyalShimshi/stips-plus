@@ -91,21 +91,25 @@ object Shortcuts {
     private const val CHAT_PREFIX = "stipsplus://chat/"
     private val chatLink = Regex("""^stipsplus://chat/(\d+)(?:\?name=(.*))?$""")
 
-    /** Where a shortcut's (or the chats widget's) intent leads, or null for any other intent. */
-    fun link(action: String?, data: String? = null): DeepLink? = when (action) {
+    /**
+     * Where a shortcut's (or the chats widget's) intent leads, or null for any other intent. A chat's link keeps its
+     * name only from the app's own taps ([trusted], v0.27, D-209); from anyone else the chat opens without one until
+     * the person's profile loads, so another app can't put "מערכת סטיפס" on someone else's chat.
+     */
+    fun link(action: String?, data: String? = null, trusted: Boolean = false): DeepLink? = when (action) {
         ACTION_HOT -> DeepLink.Hot
         ACTION_CHATS -> DeepLink.Messages
-        ACTION_CHAT -> chat(data) ?: DeepLink.Messages
+        ACTION_CHAT -> chat(data, trusted) ?: DeepLink.Messages
         else -> null
     }
 
     /** One chat's address for [ACTION_CHAT]: a different one per chat, so Android keeps their taps apart. Pure. */
     fun chatUri(userId: Long, name: String): String = CHAT_PREFIX + userId + "?name=" + URLEncoder.encode(name, "UTF-8")
 
-    private fun chat(data: String?): DeepLink.Conversation? {
+    private fun chat(data: String?, trusted: Boolean): DeepLink.Conversation? {
         val match = chatLink.matchEntire(data?.trim() ?: return null) ?: return null
         val userId = match.groupValues[1].toLongOrNull() ?: return null
-        val name = runCatching { URLDecoder.decode(match.groupValues[2], "UTF-8") }.getOrDefault("")
+        val name = if (trusted) runCatching { URLDecoder.decode(match.groupValues[2], "UTF-8") }.getOrDefault("") else ""
         return DeepLink.Conversation(userId, name)
     }
 }

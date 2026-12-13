@@ -110,6 +110,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.eyalshimshi.betterstips.AppContainer
 import io.github.eyalshimshi.betterstips.R
 import io.github.eyalshimshi.betterstips.SpecialAccounts
+import io.github.eyalshimshi.betterstips.ui.theme.LocalAppSettings
 
 import io.github.eyalshimshi.betterstips.data.AnswerSwipe
 import io.github.eyalshimshi.betterstips.data.AppSettings
@@ -1452,27 +1453,31 @@ private fun AboutPage(container: AppContainer, settings: AppSettings, onOpenPage
         icon = Icons.Outlined.TouchApp,
     )
 
-    GroupLabel(stringResource(R.string.settings_expert_group))
-    val store = container.settings
-    val expertRows = if (settings.expertMode) 2 else 1
-    GroupRow(
-        title = stringResource(R.string.settings_expert),
-        summary = stringResource(R.string.settings_expert_summary),
-        index = 0,
-        count = expertRows,
-        onClick = { store.update { it.copy(expertMode = !it.expertMode) } },
-        icon = Icons.Outlined.Code,
-        trailing = { Switch(checked = settings.expertMode, onCheckedChange = null) },
-    )
-    if (settings.expertMode) {
+    // Expert mode is the developer's own tool (v0.27, D-208): its switch shows only on his account.
+    if (SpecialAccounts.isDeveloper(me.userId)) {
+        GroupLabel(stringResource(R.string.settings_expert_group))
+        val store = container.settings
+        val expert = LocalAppSettings.current.expertMode
+        val expertRows = if (expert) 2 else 1
         GroupRow(
-            stringResource(R.string.settings_diagnostics),
-            1,
-            expertRows,
-            { onOpenPage(SettingsPage.Diagnostics) },
-            summary = stringResource(R.string.settings_diagnostics_summary),
-            icon = Icons.Outlined.BugReport,
+            title = stringResource(R.string.settings_expert),
+            summary = stringResource(R.string.settings_expert_summary),
+            index = 0,
+            count = expertRows,
+            onClick = { store.update { it.copy(expertMode = !it.expertMode) } },
+            icon = Icons.Outlined.Code,
+            trailing = { Switch(checked = expert, onCheckedChange = null) },
         )
+        if (expert) {
+            GroupRow(
+                stringResource(R.string.settings_diagnostics),
+                1,
+                expertRows,
+                { onOpenPage(SettingsPage.Diagnostics) },
+                summary = stringResource(R.string.settings_diagnostics_summary),
+                icon = Icons.Outlined.BugReport,
+            )
+        }
     }
 }
 

@@ -85,7 +85,7 @@ Stips+ is a fast, native Android app for reading and answering questions on [sti
 | F-31 | Motion | P1 | Screens slide over each other (the old one drifts back); tabs fade through; predictive back follows the finger; everything respects the Animations switch |
 | F-32 | Live rate (#4) | P1 | 2–30 s, set in Settings or by long-pressing the Live chip; the data cost is shown as it changes |
 | F-33 | Reliable connection (#3) | P0 | No sign-out on errors; HTTP 429/403 explained and backed off; a stalled connection never blocks every request; the app recovers without a network change |
-| F-34 | Network log (#3) | P1 | Settings → Diagnostics shows recent requests and events; copy, share or report on GitHub; no private data |
+| F-34 | Network log (#3) | P1 | Settings → Diagnostics shows recent requests and events; copy, share or report on GitHub; no private data. Since v0.27 with expert mode, on the developer's account only (D-208) |
 | F-35 | Report and block (#4) | P1 | ⋮ on questions, answers and pen-pal posts: report (5–500 characters), hide the item, hide everything from the user; Settings → Hidden content removes all blocks |
 | F-36 | Anonymous mode (#4) | P1 | The masks on Home or Settings: 30 min, 1/2/4/8/24 h or until turned off; everything posted meanwhile is anonymous; an anonymous answer makes the next one on that question anonymous by default |
 | F-37 | Pen pals (#4) | P1 | A tab with the board (pull to refresh, paging), tap to message the author, post with the site's rules (5 flowers, cooldown, 255 characters, ages 13–21), report, hide, delete your own |
@@ -98,7 +98,7 @@ Stips+ is a fast, native Android app for reading and answering questions on [sti
 | F-44 | Launcher shortcuts | P2 | Touching and holding the app icon offers *Hot* (the full hot list) and *Chats*; each opens its screen, also from a cold start and when pinned to the home screen |
 | F-45 | Home your way (#8) | P1 | Three layouts: *Hot, then new* (the default), *Like the website* (hot cards, then today's questions by topic; a topic's heading opens it) and *New only*; 3, 5 or 10 hot cards from now, today or this week; channel chips on or off; the tab the app opens on; the order of a question's answers. Pull to refresh on a question |
 | F-46 | Welcome (#8) | P1 | The first launch after installing offers sign-in or *Continue as a guest*; updates, links and shortcuts skip it |
-| F-47 | Expert mode (#8) | P2 | Off: no network log or load times. On: Diagnostics, load times, ids, and *Server details* (the fields read and Stips' JSON, copyable) on questions, answers and profiles |
+| F-47 | Expert mode (#8) | P2 | Off: no network log or load times. On: Diagnostics, load times, ids, and *Server details* (the fields read and Stips' JSON, copyable) on questions, answers and profiles. Since v0.27 only on the developer's account; for everyone else its switch isn't there (D-208) |
 | F-48 | Who's who (#8) | P1 | "שואל השאלה" / "שואלת השאלה" on the asker's answers, also anonymous ones; a blue check and outline for organizations and Stips' own account; Stips' highlighted names, profile backgrounds and custom badges; age and numbers hidden where Stips hides them |
 | F-49 | Exact times (#8) | P2 | Under a minute, times show seconds, corrected to Stips' clock; *Count the seconds* makes them tick |
 | F-50 | Chats widget | P2 | Up to 10 latest chats (name, last message, time, unread count) on the home screen; a tap opens the chat. It follows the unread count and the Chats screen; its copy stays on the phone |

@@ -79,6 +79,15 @@ object SpecialAccounts {
     /** Who made Stips+ (#26): Settings ends with a line about him and a button to his profile. */
     const val CREATOR_ID: Long = 275580
 
+    /**
+     * Who may use expert mode (v0.27, D-208): Stips+'s developer only. Its ids, Stips' JSON and the network log show how
+     * Stips works behind the scenes, which other people needn't see (Fallen's advice); for everyone else it's off and
+     * its switch isn't there.
+     */
+    val DEVELOPER_IDS: Set<Long> = setOf(CREATOR_ID)
+
+    fun isDeveloper(userId: Long?): Boolean = userId != null && userId in DEVELOPER_IDS
+
     /** Fallen (v0.25): security advice, thanked in About and badged on his profile. */
     const val FALLEN_ID: Long = 457393
 }

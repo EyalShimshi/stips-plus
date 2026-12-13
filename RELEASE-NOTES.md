@@ -22,3 +22,8 @@
 
 **Profile**
 - Changing your profile photo works now, and you can remove it.
+
+**Security and battery** (thanks to Fallen)
+- Another app on your phone can no longer open a chat in Stips+ under a made-up name.
+- The ticking times no longer redraw the whole screen every second, which saves some battery.
+- Expert mode is now only for the app's developer, so it's gone from Settings.

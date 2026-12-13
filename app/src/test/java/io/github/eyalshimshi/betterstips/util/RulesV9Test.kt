@@ -98,7 +98,8 @@ class RulesV9Test {
     @Test
     fun chatLinks_openOneChat() {
         val uri = Shortcuts.chatUri(5, "דני & co?")
-        assertEquals(DeepLink.Conversation(5, "דני & co?"), Shortcuts.link(Shortcuts.ACTION_CHAT, uri))
+        // Since v0.27 only the app's own taps keep the name (D-209; RulesV27Test).
+        assertEquals(DeepLink.Conversation(5, "דני & co?"), Shortcuts.link(Shortcuts.ACTION_CHAT, uri, trusted = true))
         assertEquals("no chat: the list", DeepLink.Messages, Shortcuts.link(Shortcuts.ACTION_CHAT, null))
         assertEquals(DeepLink.Messages, Shortcuts.link(Shortcuts.ACTION_CHAT, "stipsplus://chat/abc"))
         assertNull("only the widget's own intent opens a chat", Links.deepLink(uri))

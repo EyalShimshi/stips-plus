@@ -36,7 +36,9 @@ import androidx.compose.material3.Text
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -84,6 +86,7 @@ import io.github.eyalshimshi.betterstips.util.StipsTime
 import java.time.Instant
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import java.time.temporal.ChronoUnit
 
 val LocalAppContainer = staticCompositionLocalOf<AppContainer> { error("AppContainer not provided") }
 
@@ -108,9 +111,16 @@ val LocalUnreadCounts = compositionLocalOf { UnreadCounts() }
 
 /**
  * The time "how long ago" is measured against. AppRoot ticks it every second while "Count times live" is on (#8);
- * null means the moment the text is drawn.
+ * null means the moment the text is drawn. It's the ticking state itself (v0.27, D-210): what's provided never changes,
+ * so only the labels that read it ([currentTime]) redraw each second, not everything under AppRoot, as when its value
+ * was provided.
  */
-val LocalNow = compositionLocalOf<Instant?> { null }
+val LocalNow = staticCompositionLocalOf<State<Instant?>> { NoClock }
+
+/** No ticking clock (outside AppRoot, previews): times are as of the moment they're drawn. */
+private object NoClock : State<Instant?> {
+    override val value: Instant? get() = null
+}
 
 /** Taps on the bottom bar's tab that's already open, by its route (v0.12). Provided by AppRoot. */
 val LocalTabReselects = staticCompositionLocalOf<SharedFlow<String>> { MutableSharedFlow() }
@@ -161,7 +171,18 @@ fun voteScoreColor(score: Int): Color = when {
 
 /** Now, as Stips' servers see it (a wrong phone clock is corrected, [ServerClock]). */
 @Composable
-fun currentTime(): Instant = LocalNow.current ?: ServerClock.now()
+fun currentTime(): Instant = LocalNow.current.value ?: ServerClock.now()
+
+/**
+ * [currentTime] to the minute (v0.27, D-210), for what changes by the minute or the day, such as a list's day headings:
+ * read through this, the clock redraws it once a minute instead of every second.
+ */
+@Composable
+fun currentMinute(): Instant {
+    val clock = LocalNow.current
+    val minute by remember(clock) { derivedStateOf { clock.value?.truncatedTo(ChronoUnit.MINUTES) } }
+    return minute ?: ServerClock.now()
+}
 
 /**
  * The thin "unread" band above the first unread answer or message, as in WhatsApp (v0.13). The screen drops it on the

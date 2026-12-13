@@ -591,6 +591,8 @@ object Notifier {
             action = Shortcuts.ACTION_CHAT
             data = Uri.parse(Shortcuts.chatUri(userId, name))
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            // The app's own tap: the chat may show this name until the profile loads (D-209).
+            putExtra(EXTRA_KEY, tapKey(context))
         }
         val open = PendingIntent.getActivity(context, userId.toInt(), intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val text = ReplyRefs.preview(chat.lastMessage)
@@ -739,6 +741,7 @@ object Notifier {
             action = Shortcuts.ACTION_CHAT
             data = Uri.parse(Shortcuts.chatUri(userId, name))
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            putExtra(EXTRA_KEY, tapKey(context))
         }
         val open = PendingIntent.getActivity(context, userId.toInt(), intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val text = context.getString(R.string.notification_reply_failed)
@@ -894,6 +897,18 @@ object Notifier {
         val key = intent.getStringExtra(EXTRA_KEY) ?: return false
         return MessageDigest.isEqual(key.toByteArray(), tapKey(context).toByteArray())
     }
+
+    /**
+     * [intent] with this install's tap key (v0.27, D-209), for the app's own ways into a chat: its message notifications
+     * and the chats widget's rows. Only then is the name in a chat's link shown ([fromOwnTap]).
+     */
+    fun withTapKey(context: Context, intent: Intent): Intent = intent.putExtra(EXTRA_KEY, tapKey(context))
+
+    /**
+     * Whether [intent] came from Stips+ itself (v0.27, D-209): any app can open MainActivity with a chat's link and any
+     * name in it (Fallen showed "מערכת סטיפס"), so a name is taken only from a tap that carries the key.
+     */
+    fun fromOwnTap(context: Context, intent: Intent): Boolean = fromOwnNotification(context, intent)
 
     private fun prefs(context: Context): SharedPreferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 }

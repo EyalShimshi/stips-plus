@@ -326,9 +326,10 @@ fun AppRoot(pendingLink: DeepLink?, onLinkHandled: () -> Unit) {
     }
     val banVisible = ban != null && !banDismissed && !welcome
 
-    // "Count the seconds" (#8): times under an hour tick every second while the app is on screen.
+    // "Count the seconds" (#8): times under an hour tick every second while the app is on screen. The state itself is
+    // provided, never read here, so only the labels that show a time redraw (v0.27, D-210).
     val liveTimes = LocalAppSettings.current.liveTimes
-    val now by produceState<Instant?>(initialValue = null, liveTimes, lifecycleOwner) {
+    val now = produceState<Instant?>(initialValue = null, liveTimes, lifecycleOwner) {
         value = null
         if (!liveTimes) return@produceState
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {

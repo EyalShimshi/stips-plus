@@ -23,7 +23,7 @@ Stips+ is an independent Android app for [Stips](https://stips.co.il), not affil
 | The chats widget's copy of your latest chats | App-private storage | Only while a chats widget is on the home screen; not in backups; deleted when you sign out |
 | Settings, your feeds, saved questions, hidden content | App-private storage | Settings and feeds are in Android's backup, so a reinstall brings them back |
 | Questions the feeds read, pictures | The app's cache folder | Public content; Android may clear it any time |
-| The network log | Memory only | Which call, its answer code and timing. Never parameters, cookies, tokens, passwords or what you wrote. Nothing leaves the phone unless you share it |
+| The network log | Memory only | Which call, its answer code and timing. Never parameters, cookies, tokens, passwords or what you wrote. Since v0.27 only the developer's account can open it (expert mode); nothing leaves the phone |
 | Crash reports | App-private storage | Only until you copy or report one; nothing is sent by itself |
 | Recent searches | App-private storage | The last 10 question searches, on this phone only: never in backups. *Clear* in search forgets them, and a long press forgets one |
 | Drafts in chats | App-private storage | What you typed in a chat and haven't sent, per account, on this phone only: never in backups. Sending it clears it, and signing out deletes them all (since v0.27) |
@@ -55,6 +55,10 @@ Settings → Privacy and safety has these, since v0.25:
 - **Lock chats:** the Chats tab, every chat and sending to chats open only with your fingerprint, face or screen lock (Android's own prompt). They lock again after the time you choose away from the app. Turning the lock off asks too. While it's on, the chats widget shows names and unread counts without the messages, and from Android 13 chats stay out of recent apps.
 
 The lock guards the screen, not the files: it stops someone holding your unlocked phone, not someone with root. Phone notifications for messages follow Android's lock-screen settings. Since v0.27 a message's notification can be answered or marked read from the shade; with the lock on, Android asks to unlock the phone first (Android 12 and later), and before Android 12 those buttons aren't there. They reach only Stips+'s own receiver, which other apps can't call.
+
+## Links from other apps
+
+Like any app's main screen, Stips+'s can be opened by other apps on the phone, with a link. A Stips link opens that question, profile or chat, and nothing more: a team notice, notifications to mark read, or the name shown on a chat come only with Stips+'s own notifications and chats widget, which carry a key made on your phone. Since v0.27 that includes a chat's name: before, another app could open a chat under any name, such as "מערכת סטיפס", until the real one loaded (thanks to Fallen, who found it). Websites can open only Stips' own https links in the app.
 
 ## Rooted phones
 

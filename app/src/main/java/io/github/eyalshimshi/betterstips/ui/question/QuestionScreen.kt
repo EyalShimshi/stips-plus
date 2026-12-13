@@ -405,7 +405,7 @@ fun QuestionScreen(
         }
         val signedIn = session.signedIn
         val me = session.userId
-        val expert = settings.expertMode
+        val expert = LocalAppSettings.current.expertMode
         // Easy reply (v0.10): signed in, writing an answer, or editing one (#56: then to answers above it only). It
         // corrects its carets by editing the answer, which Stips doesn't allow below 50 credibility points, so it's off
         // then; quotes stay (v0.13).

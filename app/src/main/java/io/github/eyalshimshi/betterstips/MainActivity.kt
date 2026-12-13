@@ -52,7 +52,10 @@ class MainActivity : ComponentActivity() {
             pendingLink.value = linkFrom(intent)
         }
         setContent {
-            val settings by container.settings.settings.collectAsStateWithLifecycle()
+            val stored by container.settings.settings.collectAsStateWithLifecycle()
+            val session by container.session.session.collectAsStateWithLifecycle()
+            // Expert mode only on the developer's account (v0.27, D-208): every screen reads it from here.
+            val settings = remember(stored, session.userId) { stored.forAccount(session.userId) }
             val link by pendingLink.collectAsStateWithLifecycle()
             val dark = isDarkTheme(settings)
             DisposableEffect(dark) {
@@ -121,7 +124,9 @@ class MainActivity : ComponentActivity() {
         if (intent != null && intent.action == ShareActivity.ACTION_SEND_TO_CHATS) {
             return ShareRules.clean(intent.getCharSequenceExtra(Intent.EXTRA_TEXT))?.let { DeepLink.SendTo(it) }
         }
-        val link = Links.deepLink(intent?.dataString) ?: Shortcuts.link(intent?.action, intent?.dataString)
+        // A chat's name comes only with the app's own taps (D-209); any other app's opens it without one.
+        val trusted = intent?.let { Notifier.fromOwnTap(this, it) } == true
+        val link = Links.deepLink(intent?.dataString) ?: Shortcuts.link(intent?.action, intent?.dataString, trusted)
         // A phone notification says where to open its question (v0.10).
         val focus = intent?.let { Notifier.focusFrom(it) }
         return if (link is DeepLink.Question && focus != null) link.copy(focus = focus) else link

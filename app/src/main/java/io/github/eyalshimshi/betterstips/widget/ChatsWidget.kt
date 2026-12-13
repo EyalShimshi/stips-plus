@@ -50,6 +50,7 @@ import androidx.glance.text.TextStyle
 import io.github.eyalshimshi.betterstips.MainActivity
 import io.github.eyalshimshi.betterstips.R
 import io.github.eyalshimshi.betterstips.StipsApp
+import io.github.eyalshimshi.betterstips.notify.Notifier
 import io.github.eyalshimshi.betterstips.ui.lock.DeviceAuth
 import io.github.eyalshimshi.betterstips.util.Shortcuts
 import java.time.ZoneId
@@ -231,10 +232,15 @@ private fun openChats(context: Context): Intent =
         flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
     }
 
-/** Opens one chat. Each chat has its own address, so Android keeps the rows' taps apart. */
-private fun openChat(context: Context, chat: ChatsWidgetFeed.Chat): Intent =
+/**
+ * Opens one chat. Each chat has its own address, so Android keeps the rows' taps apart. It carries the app's tap key,
+ * so the chat may show the row's name until the profile loads (v0.27, D-209).
+ */
+private fun openChat(context: Context, chat: ChatsWidgetFeed.Chat): Intent = Notifier.withTapKey(
+    context,
     Intent(context, MainActivity::class.java).apply {
         action = Shortcuts.ACTION_CHAT
         data = Uri.parse(Shortcuts.chatUri(chat.userId, chat.name))
         flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-    }
+    },
+)

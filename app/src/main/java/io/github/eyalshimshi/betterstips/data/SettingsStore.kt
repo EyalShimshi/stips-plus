@@ -2,6 +2,7 @@ package io.github.eyalshimshi.betterstips.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import io.github.eyalshimshi.betterstips.SpecialAccounts
 import io.github.eyalshimshi.betterstips.data.model.HotWindow
 import io.github.eyalshimshi.betterstips.util.PrivacyRules
 import io.github.eyalshimshi.betterstips.util.SearchTab
@@ -119,7 +120,10 @@ data class AppSettings(
     val liveIntervalSeconds: Int = LIVE_MAX_SECONDS,
     /** Anonymous mode: answers and questions go out anonymously until this time (epoch ms); 0 is off (#4). */
     val anonymousUntil: Long = 0L,
-    /** Expert mode (#8): diagnostics, load times, and ids and server data on questions, answers and profiles. */
+    /**
+     * Expert mode (#8): diagnostics, load times, and ids and server data on questions, answers and profiles. Since v0.27
+     * only on the developer's account ([forAccount], D-208).
+     */
     val expertMode: Boolean = false,
     /** Times under an hour count up every second on screen, from the phone's clock (#8); on since v0.16. */
     val liveTimes: Boolean = true,
@@ -175,6 +179,14 @@ data class AppSettings(
     val searchTab: SearchTab = SearchTab.Questions,
 ) {
     fun anonymousModeOn(now: Long = System.currentTimeMillis()): Boolean = anonymousUntil > now
+
+    /**
+     * These settings as [userId]'s account may use them (v0.27, D-208): expert mode only on the developer's account
+     * ([SpecialAccounts.isDeveloper]), whatever was stored before; nothing else changes. MainActivity applies it to the
+     * settings every screen reads ([io.github.eyalshimshi.betterstips.ui.theme.LocalAppSettings]).
+     */
+    fun forAccount(userId: Long?): AppSettings =
+        if (expertMode && !SpecialAccounts.isDeveloper(userId)) copy(expertMode = false) else this
 
     /** The animations that play now (#18). */
     val motion: Motion get() = Motion.of(motionPreset, customMotion)

@@ -109,7 +109,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.layout.ContentScale
 import coil.compose.AsyncImage
 import io.github.eyalshimshi.betterstips.ui.theme.LocalAppSettings
-import io.github.eyalshimshi.betterstips.ui.components.currentTime
+import io.github.eyalshimshi.betterstips.ui.components.currentMinute
 import io.github.eyalshimshi.betterstips.data.api.RateGuard
 import io.github.eyalshimshi.betterstips.util.NotificationCategories
 import kotlinx.coroutines.channels.Channel
@@ -416,7 +416,7 @@ private fun NotificationsList(
             onDismiss = { notice = null },
         )
     }
-    val onDetails: ((StipsNotification) -> Unit)? = if (settings.expertMode) ({ details = it }) else null
+    val onDetails: ((StipsNotification) -> Unit)? = if (LocalAppSettings.current.expertMode) ({ details = it }) else null
     LaunchedEffect(state.page, state.refreshing) {
         if (state.page >= 1 && !state.refreshing) {
             currentOnSeen()
@@ -443,7 +443,7 @@ private fun NotificationsList(
     val markReadLabel = stringResource(R.string.notif_mark_read)
     val stopUpdatesLabel = stringResource(R.string.stop_updates)
     val listState = rememberLazyListState()
-    val now = currentTime()
+    val now = currentMinute()
     val zone = ZoneId.systemDefault()
     val today = now.atZone(zone).toLocalDate()
     PullToRefreshBox(isRefreshing = state.refreshing && state.page > 0, onRefresh = { vm.refresh(verify = true) }, modifier = modifier.fillMaxSize()) {
@@ -1149,7 +1149,7 @@ fun PhoneNotificationsStatus(snackbar: SnackbarHostState, modifier: Modifier = M
                 },
             ) { Text(stringResource(R.string.notify_send_test)) }
         }
-        if (settings.expertMode) {
+        if (LocalAppSettings.current.expertMode) {
             val bucket = remember(returns) { Notifier.standbyBucket(context) ?: "?" }
             val ran = if (lastRun > 0) checkTime(lastRun) else "never"
             ExpertLine("standby: $bucket · last run: $ran · every ${settings.checkMinutes} min · background: $background")
