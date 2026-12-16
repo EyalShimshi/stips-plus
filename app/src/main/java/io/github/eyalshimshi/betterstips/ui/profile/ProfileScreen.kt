@@ -32,6 +32,7 @@ import io.github.eyalshimshi.betterstips.data.model.MyList
 import io.github.eyalshimshi.betterstips.ui.components.LocalAppContainer
 import io.github.eyalshimshi.betterstips.ui.components.MessageCard
 import io.github.eyalshimshi.betterstips.ui.user.UserProfileScreen
+import io.github.eyalshimshi.betterstips.ui.components.NewDot
 
 /** One row of a grouped card: 24 dp outer corners, 4 dp inner corners, 2 dp gaps (DESIGN-PHILOSOPHY §3.4). */
 @Composable
@@ -145,7 +146,16 @@ private fun SignedOutProfile(onSignIn: () -> Unit, onOpenSaved: () -> Unit, onOp
                         summary = if (saved.isEmpty()) null else saved.size.toString(),
                         icon = Icons.Outlined.Bookmarks,
                     )
-                    GroupRow(stringResource(R.string.settings_title), 1, 2, onOpenSettings, icon = Icons.Outlined.Settings)
+                    // A new option since the update (v0.27, D-217): a dot on the way to Settings.
+                    val news by container.featureNews.unseen.collectAsStateWithLifecycle()
+                    GroupRow(
+                        stringResource(R.string.settings_title),
+                        1,
+                        2,
+                        onOpenSettings,
+                        icon = Icons.Outlined.Settings,
+                        trailing = if (news.isNotEmpty()) ({ NewDot() }) else null,
+                    )
                 }
             }
         }

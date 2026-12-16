@@ -28,6 +28,9 @@ import org.junit.Test
 import java.io.File
 import java.time.Instant
 import java.time.ZoneId
+import io.github.eyalshimshi.betterstips.data.BioMarkSync
+import io.github.eyalshimshi.betterstips.data.UserBadges
+import io.github.eyalshimshi.betterstips.ui.components.ExpertJson
 
 /**
  * v0.27: replying while editing an answer (#56), drafts in chats (#57) and carets in quotes as text (D-195 to D-197);
@@ -395,6 +398,7 @@ class RulesV27Test {
                 when (embed) {
                     is LinkEmbeds.Embed.Voice -> "voice " + embed.recording.id
                     is LinkEmbeds.Embed.Card -> "card " + embed.media.canonical
+                    is LinkEmbeds.Embed.Gif -> "gif " + embed.gif.src
                 }
             }
         }
@@ -449,5 +453,171 @@ class RulesV27Test {
         val link = Shortcuts.chatUri(457393, "מערכת סטיפס")
         assertEquals("another app's link: no name until the profile loads", DeepLink.Conversation(457393, ""), Shortcuts.link(Shortcuts.ACTION_CHAT, link))
         assertEquals("a notification's or the widget's", DeepLink.Conversation(457393, "מערכת סטיפס"), Shortcuts.link(Shortcuts.ACTION_CHAT, link, trusted = true))
+    }
+
+    // --- The invisible Stips+ mark in bios (D-211, D-212) ---
+
+    /** The owner's own bio's start, as Stips sent it in December 2026: a Stips++ block (its look) of 30 characters. */
+    private val plusPlus = listOf(
+        0xfeff, 0x200d, 0x200d, 0x200c, 0x2060, 0x200b, 0x200c, 0x200b, 0x200b, 0x200b, 0x200d, 0x200b, 0x200c, 0x200b, 0x200b,
+        0x200d, 0x200b, 0x200b, 0x2060, 0x200b, 0x200c, 0x200b, 0x200b, 0x200d, 0x200d, 0x200c, 0x200d, 0x200d, 0x200c, 0xfeff,
+    ).joinToString("") { it.toChar().toString() }
+
+    @Test
+    fun bioMark_isSixteenInvisibleCharactersThatReadBack() {
+        val mark = BioMark.block
+        assertEquals(16, mark.length)
+        assertTrue(mark.all(BioMark::isInvisible))
+        assertTrue(mark.startsWith(BioMark.OPEN) && mark.endsWith(BioMark.CLOSE))
+        assertEquals(BioMark.Mark(BioMark.VERSION, emptyMap()), BioMark.parts(mark + "שלום").mark)
+        assertEquals("שלום", BioMark.visible(mark + "שלום"))
+        // Room for later looks: fields read back, and a reader that doesn't know one still sees the mark.
+        val colored = BioMark.encode(mapOf(BioMark.Tags.NAME_COLOR to listOf(0x5a, 0x6b, 0xd0)))
+        assertEquals(mapOf(BioMark.Tags.NAME_COLOR to listOf(0x5a, 0x6b, 0xd0)), BioMark.parts(colored).mark?.fields)
+        // A damaged one (a digit gone) isn't a mark, and doesn't show either.
+        val damaged = mark.removeRange(4, 5)
+        assertFalse(BioMark.has(damaged + "x"))
+        assertEquals("x", BioMark.visible(damaged + "x"))
+    }
+
+    @Test
+    fun bioMark_sitsAfterStipsPlusPlusAndKeepsItsBlock() {
+        val text = "חיה ותן לחיות"
+        val marked = BioMark.withMark(plusPlus + text)
+        assertEquals("Stips++'s block stays first, as it was", plusPlus + BioMark.block + text, marked)
+        val parts = BioMark.parts(marked)
+        assertEquals(plusPlus, parts.plusPlus)
+        assertEquals(text, parts.text)
+        assertTrue(BioMark.has(marked))
+        assertEquals("taking ours out leaves theirs", plusPlus + text, BioMark.withoutMark(marked))
+        assertEquals("without Stips++, first", BioMark.block + text, BioMark.withMark(text))
+        assertEquals("already there: as it is", marked, BioMark.withMark(marked))
+        // A Stips++ block that lost its end doesn't swallow ours.
+        val cut = plusPlus.dropLast(1)
+        assertEquals(text, BioMark.visible(cut + BioMark.block + text))
+        assertTrue(BioMark.has(cut + BioMark.block + text))
+        // Ours found elsewhere (something got in front) goes back to its place on the next save.
+        assertEquals(BioMark.block + "שלום", BioMark.withMark("שלום" + BioMark.block))
+    }
+
+    @Test
+    fun bioMark_editorAndPromoKeepTheBlocks() {
+        val bio = plusPlus + BioMark.block + "ישן"
+        assertEquals(plusPlus + BioMark.block + "חדש", BioMark.compose(bio, "חדש", marked = true))
+        assertEquals("the switch off", plusPlus + "חדש", BioMark.compose(bio, "חדש", marked = false))
+        assertEquals("no words: no mark (the site would hide the profile's quote)", plusPlus, BioMark.compose(bio, "", marked = true))
+        assertEquals(BioPromo.BIO_MAX - 30 - 16, BioMark.roomFor(bio, marked = true))
+        assertEquals(BioPromo.BIO_MAX - 30, BioMark.roomFor(bio, marked = false))
+        assertTrue("the old line still counts", BioMark.recognized("גם אני משתמש בסטיפס+\n" + BioPromo.LINK))
+        assertTrue(BioMark.recognized(bio))
+        assertFalse("Stips++ alone isn't Stips+", BioMark.recognized(plusPlus + "שלום"))
+    }
+
+    @Test
+    fun bioMarkSync_addsWhenThereIsRoomAndWords() {
+        assertEquals(BioMark.block + "שלום", BioMarkSync.next("שלום", wanted = true))
+        assertNull("already marked", BioMarkSync.next(BioMark.block + "שלום", wanted = true))
+        assertNull("an empty bio waits for words", BioMarkSync.next(null, wanted = true))
+        assertNull("Stips++ alone, no words", BioMarkSync.next(plusPlus, wanted = true))
+        assertNull("no room: next time", BioMarkSync.next("א".repeat(BioPromo.BIO_MAX - 10), wanted = true))
+        assertEquals("the switch off takes it out", "שלום", BioMarkSync.next(BioMark.block + "שלום", wanted = false))
+        assertNull(BioMarkSync.next("שלום", wanted = false))
+    }
+
+    @Test
+    fun userBadges_keepWhetherTheyUseStipsPlus() {
+        val entry = UserBadges.Entry(setOf("moderator"), true, 5L, stipsPlus = true)
+        assertEquals(entry, UserBadges.decode(UserBadges.encode(entry)))
+        assertEquals(false, UserBadges.decode(UserBadges.encode(entry.copy(stipsPlus = false)))?.stipsPlus)
+        assertNull("an entry from before v0.27: not read yet", UserBadges.decode("moderator|f|5")?.stipsPlus)
+    }
+
+    // --- What other Stips apps write (D-214 to D-216) ---
+
+    private fun installNames() = CompatText.install(
+        mapOf(
+            "לב_אדום" to "\u2764\uFE0F",
+            "פרצוף_עם_דמעות_שמחה" to "\uD83D\uDE02",
+            "אגודל_למעלה" to "\uD83D\uDC4D",
+            "גוון_עור_בינוני" to "\uD83C\uDFFD",
+            "איש" to "\uD83D\uDC68",
+            "אישה" to "\uD83D\uDC69",
+            "דגל_ישראל" to "\uD83C\uDDEE\uD83C\uDDF1",
+        ),
+    )
+
+    @Test
+    fun compatText_emojiNamesShowAsEmoji() {
+        installNames()
+        assertEquals("אני \u2764\uFE0F אותך", CompatText.display("אני :לב_אדום: אותך"))
+        assertEquals("by hex", "\uD83D\uDE02!", CompatText.display(":1f602:!"))
+        assertEquals("joined", "\uD83D\uDC68\u200D\uD83D\uDC69", CompatText.display(":איש__אישה:"))
+        assertEquals("a tone after the name", "\uD83D\uDC4D\uD83C\uDFFD", CompatText.display(":אגודל_למעלה_גוון_עור_בינוני:"))
+        assertEquals("a flag by its code", "\uD83C\uDDEE\uD83C\uDDF1", CompatText.display(":דגל_il:"))
+        assertEquals("a keycap", "1\uFE0F\u20E3", CompatText.display(":מקש_1:"))
+        assertEquals("not an emoji's name", "10:30:00 :שלום:", CompatText.display("10:30:00 :שלום:"))
+        assertEquals("the closing colon opens the next", "10:30\u2764\uFE0F", CompatText.display("10:30:לב_אדום:"))
+        assertEquals("links stay as written", "https://x.co/:לב_אדום:", CompatText.display("https://x.co/:לב_אדום:"))
+    }
+
+    @Test
+    fun compatText_repeatedLettersAndWhereWordsMoved() {
+        installNames()
+        assertEquals("כןןןן", CompatText.display("כ(ן*4)"))
+        assertEquals("nooooo", CompatText.display("n(o*5)"))
+        assertEquals("a math question's stays", "2(x*3) = 6x", CompatText.display("2(x*3) = 6x"))
+        assertEquals("(ן*9)", CompatText.display("(ן*9)"))
+        val shown = CompatText.decode("^ :לב_אדום: כ(ן*4) סוף")
+        assertEquals("^ \u2764\uFE0F כןןןן סוף", shown.text)
+        val end = "^ :לב_אדום: כ(ן*4) סוף".indexOf("סוף")
+        assertEquals("a span keeps its words", "סוף", shown.text.substring(shown.range(end until end + 3)))
+        assertFalse(CompatText.decode("שלום").changed)
+    }
+
+    @Test
+    fun gifLinks_readStipsPlusPlusPosts() {
+        val post = "תראה\nגיף: חתול רוקד · נוסף על ידי סטיפס++\nhttps://media.giphy.com/media/HYhn2apjEJhOCIOibB/giphy.gif\nחח"
+        val found = GifLinks.find(post)
+        assertEquals(1, found.size)
+        val (range, gif) = found.single()
+        assertEquals("the line goes with the link", "גיף: חתול רוקד · נוסף על ידי סטיפס++\nhttps://media.giphy.com/media/HYhn2apjEJhOCIOibB/giphy.gif", post.substring(range))
+        assertEquals("חתול רוקד", gif.label)
+        assertEquals("https://media.giphy.com/media/HYhn2apjEJhOCIOibB/200w.gif", gif.src)
+        assertFalse(gif.sticker)
+        // The GIF in 424050's message (Wikimedia Commons), a sticker, and links that aren't GIFs.
+        val commons = GifLinks.parse("https://commons.wikimedia.org/wiki/File:WP25_Thumbs_Up_-_black.gif")
+        assertEquals("https://commons.wikimedia.org/wiki/Special:FilePath/WP25_Thumbs_Up_-_black.gif?width=360", commons?.src)
+        assertTrue(GifLinks.parse("https://fonts.gstatic.com/s/e/notoemoji/latest/1f602/512.gif")?.sticker == true)
+        assertEquals("https://media.tenor.com/abcdEFGH1234/dance.gif", GifLinks.parse("https://c.tenor.com/abcdEFGH1234/dance.gif")?.src)
+        assertNull(GifLinks.parse("https://ibb.co/239K8R9j"))
+        assertNull(GifLinks.parse("https://example.com/cat.gif"))
+        // In a text: the GIF takes the place of its line and link.
+        assertEquals(
+            listOf("תראה" to listOf("gif https://media.giphy.com/media/HYhn2apjEJhOCIOibB/200w.gif"), "חח" to emptyList<String>()),
+            embedded(post),
+        )
+    }
+
+    @Test
+    fun voteCounts_upAndDownFromCountAndScore() {
+        assertEquals(VoteCounts.Split(up = 4, down = 1), VoteCounts.split(5, 3))
+        assertEquals(VoteCounts.Split(up = 0, down = 2), VoteCounts.split(2, -2))
+        assertNull("numbers that don't add up", VoteCounts.split(4, 3))
+        assertNull(VoteCounts.split(1, 3))
+        assertNull("Stips didn't say", VoteCounts.split(null, 3))
+        assertEquals("a vote added", 6, VoteCounts.countAfter(5, 0, 1))
+        assertEquals("one taken back", 4, VoteCounts.countAfter(5, -1, 0))
+        assertEquals("changed sides", 5, VoteCounts.countAfter(5, 1, -1))
+    }
+
+    @Test
+    fun expertJson_tokensForColors() {
+        val json = "{\"name\": \"דנה\", \"points\": 93, \"ok\": true}"
+        val tokens = ExpertJson.tokens(json).map { (range, token) -> json.substring(range) to token }
+        assertTrue(("\"name\"" to ExpertJson.Token.Key) in tokens)
+        assertTrue(("\"דנה\"" to ExpertJson.Token.Text) in tokens)
+        assertTrue(("93" to ExpertJson.Token.Number) in tokens)
+        assertTrue(("true" to ExpertJson.Token.Literal) in tokens)
+        assertTrue(("{" to ExpertJson.Token.Punctuation) in tokens)
     }
 }

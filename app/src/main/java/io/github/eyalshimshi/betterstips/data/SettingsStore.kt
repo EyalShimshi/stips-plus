@@ -177,6 +177,10 @@ data class AppSettings(
     val chatLockMinutes: Int = PrivacyRules.DEFAULT_LOCK_MINUTES,
     /** The tab a search's results open on (#51, v0.26). */
     val searchTab: SearchTab = SearchTab.Questions,
+    /** The invisible mark in the bio that shows other Stips+ users the "+" by the name (v0.27, D-211); on by default. */
+    val showStipsPlus: Boolean = true,
+    /** Each answer's likes and dislikes apart, by their arrows, instead of one score (v0.27, D-213); off by default. */
+    val splitVotes: Boolean = false,
 ) {
     fun anonymousModeOn(now: Long = System.currentTimeMillis()): Boolean = anonymousUntil > now
 
@@ -288,6 +292,8 @@ class SettingsStore(context: Context) {
             .putBoolean("chatLock", next.chatLock)
             .putInt("chatLockMinutes", next.chatLockMinutes)
             .putString("searchTab", next.searchTab.name)
+            .putBoolean("showStipsPlus", next.showStipsPlus)
+            .putBoolean("splitVotes", next.splitVotes)
             .apply()
     }
 
@@ -341,6 +347,8 @@ class SettingsStore(context: Context) {
             chatLockMinutes = prefs.getInt("chatLockMinutes", defaults.chatLockMinutes).takeIf { it in PrivacyRules.LOCK_MINUTES }
                 ?: defaults.chatLockMinutes,
             searchTab = enumOr(prefs.getString("searchTab", null), defaults.searchTab),
+            showStipsPlus = prefs.getBoolean("showStipsPlus", defaults.showStipsPlus),
+            splitVotes = prefs.getBoolean("splitVotes", defaults.splitVotes),
         )
     }
 

@@ -109,7 +109,7 @@ fun TextWithVoiceNotes(
     }
 }
 
-/** What a link brings below its line (v0.27): a recording's voice-note row, or a video's or song's card. */
+/** What a link brings below its line (v0.27): a recording's voice-note row, or a video's or song's card; or a GIF. */
 @Composable
 fun LinkEmbed(
     embed: LinkEmbeds.Embed,
@@ -121,6 +121,7 @@ fun LinkEmbed(
     when (embed) {
         is LinkEmbeds.Embed.Voice -> VoiceNoteRow(embed.recording, rowModifier, tint = tint, textColor = textColor, menu = menu)
         is LinkEmbeds.Embed.Card -> MediaLinkCard(embed.media, Modifier.padding(vertical = 2.dp))
+        is LinkEmbeds.Embed.Gif -> GifPicture(embed.gif)
     }
 }
 

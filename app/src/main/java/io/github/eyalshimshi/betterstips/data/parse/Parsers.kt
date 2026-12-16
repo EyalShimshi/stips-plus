@@ -28,6 +28,7 @@ import io.github.eyalshimshi.betterstips.data.model.StipsNotification
 import io.github.eyalshimshi.betterstips.data.model.ThanksMessage
 import io.github.eyalshimshi.betterstips.data.model.UnreadCounts
 import io.github.eyalshimshi.betterstips.data.model.UserProfile
+import io.github.eyalshimshi.betterstips.util.CompatText
 import io.github.eyalshimshi.betterstips.util.StipsEmoji
 import io.github.eyalshimshi.betterstips.util.StipsTime
 import io.github.eyalshimshi.betterstips.util.TextUtils
@@ -149,6 +150,7 @@ object Parsers {
             canReport = permissions?.bool("report") ?: false,
             byAsker = extra?.bool("parentItemCreatorResponse") ?: false,
             edited = d.bool("revision_flg") == true,
+            votesCount = d.int("votes_count"),
             raw = item.toString(),
         )
     }
@@ -439,7 +441,7 @@ object Parsers {
             if (other.userId == null) return@mapNotNull null
             Conversation(
                 other = other,
-                lastMessage = StipsEmoji.inChat(m.text("msg").orEmpty()).trim(),
+                lastMessage = CompatText.display(StipsEmoji.inChat(m.text("msg").orEmpty())).trim(),
                 time = StipsTime.parse(m.str("time")),
                 timeText = m.str("hebrew_time"),
                 unread = m.int("newCount") ?: m.int("new_count") ?: 0,
@@ -456,8 +458,10 @@ object Parsers {
             val id = m.long("id") ?: return@mapNotNull null
             ChatMessage(
                 id = id,
-                // Codes like :nerd: from older apps, drawn as the site draws them in chats (#22).
-                text = StipsEmoji.inChat(m.text("msg").orEmpty()).trim(),
+                // Codes like :nerd: from older apps, drawn as the site draws them in chats (#22); and what other Stips
+                // apps write for emoji and repeated letters, as they meant it (v0.27, D-214, D-215): chats are never
+                // sent back, so here once.
+                text = CompatText.display(StipsEmoji.inChat(m.text("msg").orEmpty())).trim(),
                 time = StipsTime.parse(m.str("time")),
                 fromUserId = m.long("fromuserid"),
                 toUserId = m.long("touserid"),

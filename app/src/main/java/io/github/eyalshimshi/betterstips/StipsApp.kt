@@ -6,12 +6,16 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.Build
 import coil.ImageLoader
+import coil.decode.GifDecoder
+import coil.decode.ImageDecoderDecoder
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import io.github.eyalshimshi.betterstips.data.AnonymousAnswers
 import io.github.eyalshimshi.betterstips.data.AnswerDrafts
 import io.github.eyalshimshi.betterstips.data.Announcements
 import io.github.eyalshimshi.betterstips.data.AppUpdates
+import io.github.eyalshimshi.betterstips.data.BioMarkSync
+import io.github.eyalshimshi.betterstips.data.FeatureNews
 import io.github.eyalshimshi.betterstips.data.TagFeedStore
 import io.github.eyalshimshi.betterstips.data.TagLists
 import io.github.eyalshimshi.betterstips.data.FeedWarmer
@@ -45,6 +49,7 @@ import io.github.eyalshimshi.betterstips.data.api.StaleCookieGuard
 import io.github.eyalshimshi.betterstips.data.api.StipsApi
 import io.github.eyalshimshi.betterstips.data.api.UserAgentInterceptor
 import io.github.eyalshimshi.betterstips.diag.NetLog
+import io.github.eyalshimshi.betterstips.util.CompatText
 import io.github.eyalshimshi.betterstips.util.StipsEmoji
 import io.github.eyalshimshi.betterstips.widget.ChatsWidgetFeed
 import io.github.eyalshimshi.betterstips.widget.HotWidgetFeed
@@ -187,6 +192,12 @@ class AppContainer(private val app: Application) {
     /** Chats marked unread by hand (v0.27), on this phone only. */
     val chatUnreadMarks: ChatUnreadMarks by lazy { ChatUnreadMarks(app) }
 
+    /** The invisible Stips+ mark in the signed-in user's bio (v0.27, D-211): checked when the screens open. */
+    val bioMarks: BioMarkSync by lazy { BioMarkSync(app, repository, session, settings) }
+
+    /** New options an update brought, with their dots (v0.27, D-217); built when the screens first ask. */
+    val featureNews: FeatureNews by lazy { FeatureNews(app) }
+
     /**
      * Marks the chat with [userId] read (v0.27), from Chats' menu or a message notification: reading its first page is
      * what marks it read on Stips, as opening it does. Its notification and any unread mark go, and the counts follow.
@@ -211,12 +222,16 @@ class AppContainer(private val app: Application) {
         .memoryCache { MemoryCache.Builder(app).maxSizePercent(0.2).build() }
         .diskCache { DiskCache.Builder().directory(File(app.cacheDir, "images")).maxSizeBytes(64L * 1024 * 1024).build() }
         .crossfade(true)
+        // GIFs and stickers other Stips apps post move (v0.27): Android's own decoder from Android 9, Coil's before.
+        .components { add(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) ImageDecoderDecoder.Factory() else GifDecoder.Factory()) }
         .build()
 
     /** Runs for every process start, including the widget's and the notification check's: nothing that costs requests. */
     fun start() {
         // Read on first use (a chat with a :code: in it), or early by warmUp(); a file in the app, not a request (#22).
         StipsEmoji.source { app.assets.open(StipsEmoji.ASSET).bufferedReader().useLines { StipsEmoji.parse(it) } }
+        // Other Stips apps' emoji names (v0.27), the same way.
+        CompatText.source { app.assets.open(CompatText.ASSET).bufferedReader().useLines { CompatText.parse(it) } }
         watchNetwork()
         repository.onFirstPage = { query, list ->
             if (query == HotWidgetFeed.QUERY) hotWidget.publish(list)
@@ -244,6 +259,7 @@ class AppContainer(private val app: Application) {
         chatDrafts.clear()
         answerDrafts.clear()
         chatUnreadMarks.clear()
+        bioMarks.clear()
         // The feeds' kept lists carry the account's pins and safe filter (v0.24).
         tagLists.clear()
     }
@@ -256,7 +272,10 @@ class AppContainer(private val app: Application) {
      */
     fun warmUp() {
         if (!warmedUp.compareAndSet(false, true)) return
-        appScope.launch(Dispatchers.IO) { StipsEmoji.warmUp() }
+        appScope.launch(Dispatchers.IO) {
+            StipsEmoji.warmUp()
+            CompatText.warmUp()
+        }
         appScope.launch { channels.refresh() }
         if (session.session.value.signedIn) {
             appScope.launch {

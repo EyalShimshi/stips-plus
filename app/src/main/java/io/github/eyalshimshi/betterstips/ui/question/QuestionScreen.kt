@@ -249,6 +249,9 @@ import java.time.Instant
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import io.github.eyalshimshi.betterstips.ui.components.displayText
+import io.github.eyalshimshi.betterstips.util.VoteCounts
+import java.text.NumberFormat
 
 /** What a dialog on the question screen is about. */
 private sealed interface PendingAction {
@@ -412,6 +415,9 @@ fun QuestionScreen(
         val editAllowed = knownCredibility()?.let(CredRules::canEdit) ?: true
         val canReply = signedIn && settings.easyReply && editAllowed
         val badgesVersion by container.userBadges.version.collectAsStateWithLifecycle()
+        // The asker too, for the "+" by their name (v0.27, D-212), the way answerers are looked up.
+        val askerId = question?.author?.takeUnless { it.anonymous }?.userId
+        LaunchedEffect(askerId) { askerId?.let { vm.wantBadges(listOf(it)) } }
         val moderatorOf: (Answer) -> ModeratorBadge? = { answer ->
             val userId = answer.author.userId
             // Reading the version makes the cards draw marks found after they appeared. Always on since v0.18 (#31).
@@ -623,7 +629,7 @@ fun QuestionScreen(
                 }
                 QuestionTopBar(
                     collapse = if (question == null || hidden) 1f else collapse,
-                    title = question?.title.orEmpty(),
+                    title = displayText(question?.title.orEmpty()),
                     onBack = onBack,
                 ) {
                     if (question != null && !notFound && !hidden) {
@@ -1261,7 +1267,7 @@ private fun QuestionHero(
                 .padding(start = 16.dp, end = 16.dp, top = if (withImage) 96.dp else 60.dp, bottom = 4.dp),
         ) {
             Text(
-                question.title,
+                displayText(question.title),
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold,
                 maxLines = 5,
@@ -1727,6 +1733,8 @@ private fun AnswerCard(
                     )
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    // Likes and dislikes apart (v0.27, D-213): each by its arrow, when Stips' numbers add up.
+                    val split = if (LocalAppSettings.current.splitVotes) VoteCounts.split(answer.votesCount, answer.score) else null
                     // The arrow you picked: green up or red down on a tint of it, whatever the score (#35).
                     VoteButton(
                         Icons.Filled.KeyboardArrowUp,
@@ -1736,13 +1744,18 @@ private fun AnswerCard(
                         enabled = signedIn,
                         onClick = { onVote(1) },
                     )
-                    // Green above zero, red below (v0.13, #10); bold once you voted (#35).
-                    Text(
-                        answer.score.toString(),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = voteScoreColor(answer.score),
-                        fontWeight = if (answer.userVote != 0) FontWeight.Bold else null,
-                    )
+                    if (split != null) {
+                        VoteCount(split.up, voteUpColor(), bold = answer.userVote == 1, label = stringResource(R.string.votes_up_count, split.up))
+                        Spacer(Modifier.width(10.dp))
+                    } else {
+                        // Green above zero, red below (v0.13, #10); bold once you voted (#35).
+                        Text(
+                            answer.score.toString(),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = voteScoreColor(answer.score),
+                            fontWeight = if (answer.userVote != 0) FontWeight.Bold else null,
+                        )
+                    }
                     VoteButton(
                         Icons.Filled.KeyboardArrowDown,
                         stringResource(R.string.vote_down),
@@ -1751,6 +1764,9 @@ private fun AnswerCard(
                         enabled = signedIn,
                         onClick = { onVote(-1) },
                     )
+                    if (split != null) {
+                        VoteCount(split.down, voteDownColor(), bold = answer.userVote == -1, label = stringResource(R.string.votes_down_count, split.down))
+                    }
                     Spacer(Modifier.weight(1f))
                     if (showFlowerButton) {
                         TextButton(onClick = onFlower, enabled = !flowering) {
@@ -1829,6 +1845,18 @@ private fun VoteButton(
     }
 }
 
+/** How many liked or disliked an answer, by its arrow, in the arrow's color (v0.27, D-213); bold once you did. */
+@Composable
+internal fun VoteCount(count: Int, color: Color, bold: Boolean, label: String) {
+    Text(
+        NumberFormat.getIntegerInstance().format(count),
+        style = MaterialTheme.typography.labelLarge,
+        color = if (count == 0) MaterialTheme.colorScheme.onSurfaceVariant else color,
+        fontWeight = if (bold) FontWeight.Bold else null,
+        modifier = Modifier.semantics { contentDescription = label },
+    )
+}
+
 /**
  * The answer a reply points at, as a quoted message: its author and its first lines; a tap goes there (v0.10). One of
  * your own answers says so (#39), "You · anonymous" when it's anonymous, until it's detached.
@@ -1868,7 +1896,7 @@ private fun ReplyQuote(target: Answer, hidden: Boolean, youLabel: String, onClic
             )
             if (!hidden) {
                 Text(
-                    ReplyRefs.snippet(target.text, hideLeading = LocalAppSettings.current.hideReplyCarets),
+                    displayText(ReplyRefs.snippet(target.text, hideLeading = LocalAppSettings.current.hideReplyCarets)),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,
@@ -1978,7 +2006,7 @@ private fun ReplyBar(replyTo: Answer, onCancel: () -> Unit) {
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                ReplyRefs.snippet(replyTo.text, hideLeading = LocalAppSettings.current.hideReplyCarets),
+                displayText(ReplyRefs.snippet(replyTo.text, hideLeading = LocalAppSettings.current.hideReplyCarets)),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,

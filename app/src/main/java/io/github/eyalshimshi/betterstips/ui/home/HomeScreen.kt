@@ -130,6 +130,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import io.github.eyalshimshi.betterstips.ui.components.displayText
 
 data class HotStripState(
     val items: List<Question> = emptyList(),
@@ -217,8 +218,11 @@ fun HomeScreen(
     val homeFeedVm = homeFeed?.let { feed -> appViewModel(key = "home-feed-" + feed.id) { TagFeedViewModel(it.tagLists, it.repository, feed) } }
     val canSwitch = homeFeed == null && query.channelName == null && !query.unanswered
     var topicsPicked by rememberSaveable(layout) { mutableStateOf(layout == HomeLayout.LikeWebsite) }
+    // "רק חדשות" and "כמו באתר" (v0.27, user 378365's ask): the switch is at the top and changes the whole page, between
+    // the new questions alone and the hot questions with today's topics. "חמות, ואז חדשות" keeps it under the hot ones.
+    val pageSwitch = canSwitch && layout != HomeLayout.HotAndNew
     val showsSections = canSwitch && topicsPicked
-    val showsHot = homeFeed == null && layout != HomeLayout.NewOnly && !query.unanswered
+    val showsHot = homeFeed == null && !query.unanswered && (if (pageSwitch) topicsPicked else layout != HomeLayout.NewOnly)
     val showsNew = homeFeed == null && !showsSections
     fun loadsNew(next: FeedQuery) = !(topicsPicked && next.channelName == null && !next.unanswered)
 
@@ -393,6 +397,31 @@ fun HomeScreen(
                     )
                 }
             }
+            // The New list's heading, or, on all of Stips, the switch between new questions and today's topics (#44). With
+            // "רק חדשות" and "כמו באתר" (v0.27) it's the whole page's switch, above the hot questions, the layout's side first.
+            val newHeader: LazyListScope.() -> Unit = {
+                item(key = "new-header") {
+                    NewHeader(
+                        title = homeFeed?.label ?: stringResource(if (query.unanswered) R.string.unanswered_questions else R.string.new_questions),
+                        // A feed's own Live is in Settings → Feeds.
+                        showLive = homeFeed == null,
+                        live = settings.autoRefreshNew,
+                        seconds = settings.liveIntervalSeconds,
+                        tip = liveTip,
+                        onToggleLive = { container.settings.update { s -> s.copy(autoRefreshNew = !s.autoRefreshNew) } },
+                        onLiveOptions = {
+                            tutorials.done(Tutorials.Tip.LiveOptions)
+                            liveSheet = true
+                        },
+                        topics = if (canSwitch) topicsPicked else null,
+                        wholePage = pageSwitch,
+                        topicsFirst = pageSwitch && layout == HomeLayout.LikeWebsite,
+                        // Both lists keep the same scroll state, so the switch stays where it was tapped.
+                        onTopics = { picked -> topicsPicked = picked },
+                    )
+                }
+            }
+            if (pageSwitch) newHeader()
             if (showsHot) {
                 item(key = "hot") {
                     HotSection(
@@ -406,25 +435,7 @@ fun HomeScreen(
                     )
                 }
             }
-            // The New list's heading, or, on all of Stips, the switch between new questions and today's topics (#44).
-            item(key = "new-header") {
-                NewHeader(
-                    title = homeFeed?.label ?: stringResource(if (query.unanswered) R.string.unanswered_questions else R.string.new_questions),
-                    // A feed's own Live is in Settings → Feeds.
-                    showLive = homeFeed == null,
-                    live = settings.autoRefreshNew,
-                    seconds = settings.liveIntervalSeconds,
-                    tip = liveTip,
-                    onToggleLive = { container.settings.update { s -> s.copy(autoRefreshNew = !s.autoRefreshNew) } },
-                    onLiveOptions = {
-                        tutorials.done(Tutorials.Tip.LiveOptions)
-                        liveSheet = true
-                    },
-                    topics = if (canSwitch) topicsPicked else null,
-                    // Both lists keep the same scroll state, so the switch stays where it was tapped.
-                    onTopics = { picked -> topicsPicked = picked },
-                )
-            }
+            if (!pageSwitch) newHeader()
         }
         // Home's tip slides one of the rows (#28).
         CompositionLocalProvider(LocalQuestionRowHint provides rowHint) {
@@ -644,7 +655,7 @@ private fun HotCard(question: Question, rank: Int, seed: Int?, onClick: () -> Un
                     .padding(16.dp),
             ) {
                 Text(
-                    question.title,
+                    displayText(question.title),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = textColor,
@@ -664,7 +675,8 @@ private fun HotCard(question: Question, rank: Int, seed: Int?, onClick: () -> Un
  */
 /**
  * The New list's heading and Live. On all of Stips [topics] isn't null and the heading is a switch instead (#44):
- * new questions (with Live) or today's topics, whatever Home's layout opened on.
+ * new questions (with Live) or today's topics, whatever Home's layout opened on. With [wholePage] (v0.27) it's at the
+ * top and its other side is the hot questions with today's topics ("חמות ונושאים"); [topicsFirst] puts that side first.
  */
 @Composable
 private fun NewHeader(
@@ -677,25 +689,33 @@ private fun NewHeader(
     topics: Boolean? = null,
     onTopics: (Boolean) -> Unit = {},
     showLive: Boolean = true,
+    wholePage: Boolean = false,
+    topicsFirst: Boolean = false,
 ) {
     Column {
         Row(
             Modifier
                 .fillMaxWidth()
-                .padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 4.dp),
+                .padding(start = 16.dp, end = 16.dp, top = if (wholePage) 8.dp else 20.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (topics == null) {
                 SectionTitle(title, Modifier.weight(1f))
             } else {
                 SingleChoiceSegmentedButtonRow(Modifier.weight(1f)) {
-                    listOf(false, true).forEachIndexed { index, isTopics ->
+                    val sides = if (topicsFirst) listOf(true, false) else listOf(false, true)
+                    sides.forEachIndexed { index, isTopics ->
                         SegmentedButton(
                             selected = topics == isTopics,
                             onClick = { onTopics(isTopics) },
                             shape = SegmentedButtonDefaults.itemShape(index, 2),
                         ) {
-                            Text(stringResource(if (isTopics) R.string.home_view_topics else R.string.home_view_new), maxLines = 1)
+                            val label = when {
+                                !isTopics -> R.string.home_view_new
+                                wholePage -> R.string.home_view_hot_topics
+                                else -> R.string.home_view_topics
+                            }
+                            Text(stringResource(label), maxLines = 1)
                         }
                     }
                 }

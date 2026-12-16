@@ -50,6 +50,19 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.eyalshimshi.betterstips.R
 import io.github.eyalshimshi.betterstips.data.HomeLayout
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.tween
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import io.github.eyalshimshi.betterstips.ui.components.voteDownColor
+import io.github.eyalshimshi.betterstips.ui.components.voteScoreColor
+import io.github.eyalshimshi.betterstips.ui.components.voteUpColor
+import io.github.eyalshimshi.betterstips.ui.theme.LocalAppSettings
 
 /*
  * Small pictures of the app for Settings and the intro (#12): drawn with the app's own colors and the current
@@ -253,16 +266,18 @@ fun HomeLayoutPicker(selected: HomeLayout, onSelect: (HomeLayout) -> Unit, modif
 /**
  * Two answers, the second replying to the first (Questions and answers, intro): its quote when [quotes] is on,
  * its "^" unless [hideCarets] leaves it out, the moderator mark (always on since v0.18, #31), and the swipe that
- * starts a reply when [easyReply] is on.
+ * starts a reply when [easyReply] is on. Each has its votes: one score, or likes and dislikes apart with [splitVotes]
+ * (v0.27, D-213).
  */
 @Composable
-fun RepliesPreview(easyReply: Boolean, quotes: Boolean, hideCarets: Boolean, modifier: Modifier = Modifier) {
+fun RepliesPreview(easyReply: Boolean, quotes: Boolean, hideCarets: Boolean, modifier: Modifier = Modifier, splitVotes: Boolean = false) {
     val nameA = stringResource(R.string.preview_name_a)
     val answerA = stringResource(R.string.preview_answer_a)
     PreviewFrame(modifier) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             MiniAnswer(name = nameA, color = MaterialTheme.colorScheme.tertiary) {
                 Text(answerA, style = MaterialTheme.typography.bodyMedium)
+                PreviewVotes(up = 12, down = 3, split = splitVotes)
             }
             MiniAnswer(
                 name = stringResource(R.string.preview_name_b),
@@ -272,8 +287,49 @@ fun RepliesPreview(easyReply: Boolean, quotes: Boolean, hideCarets: Boolean, mod
                 if (quotes) Quote(nameA, answerA)
                 if (!(quotes && hideCarets)) Caret()
                 Text(stringResource(R.string.preview_answer_b), style = MaterialTheme.typography.bodyMedium)
+                PreviewVotes(up = 4, down = 6, split = splitVotes)
             }
             if (easyReply) SwipeHint(stringResource(R.string.preview_swipe_answer))
+        }
+    }
+}
+
+/** An answer's votes in the pictures: ▲ score ▼, or ▲ likes ▼ dislikes with [split], fading from one to the other. */
+@Composable
+fun PreviewVotes(up: Int, down: Int, split: Boolean) {
+    val upColor = voteUpColor()
+    val downColor = voteDownColor()
+    val animate = LocalAppSettings.current.motion.elements
+    AnimatedContent(
+        targetState = split,
+        transitionSpec = { if (animate) fadeIn(tween(220)) togetherWith fadeOut(tween(160)) else EnterTransition.None togetherWith ExitTransition.None },
+        label = "previewVotes",
+    ) { apart ->
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Filled.KeyboardArrowUp, contentDescription = null, tint = upColor, modifier = Modifier.size(20.dp))
+            if (apart) {
+                Text(up.toString(), style = MaterialTheme.typography.labelMedium, color = upColor)
+                Spacer(Modifier.width(8.dp))
+            } else {
+                val score = up - down
+                Text(score.toString(), style = MaterialTheme.typography.labelMedium, color = voteScoreColor(score))
+            }
+            Icon(Icons.Filled.KeyboardArrowDown, contentDescription = null, tint = downColor, modifier = Modifier.size(20.dp))
+            if (apart) Text(down.toString(), style = MaterialTheme.typography.labelMedium, color = downColor)
+        }
+    }
+}
+
+/**
+ * One answer with many votes, as its votes show (the intro's votes step, v0.27): one score, or likes and dislikes
+ * apart with [split].
+ */
+@Composable
+fun VotesPreview(split: Boolean, modifier: Modifier = Modifier) {
+    PreviewFrame(modifier) {
+        MiniAnswer(name = stringResource(R.string.preview_name_a), color = MaterialTheme.colorScheme.tertiary) {
+            Text(stringResource(R.string.preview_answer_a), style = MaterialTheme.typography.bodyMedium)
+            PreviewVotes(up = 23, down = 9, split = split)
         }
     }
 }

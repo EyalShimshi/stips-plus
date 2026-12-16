@@ -171,8 +171,13 @@ import kotlinx.coroutines.launch
 import java.text.NumberFormat
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-
-private const val BIO_MAX = BioPromo.BIO_MAX
+import io.github.eyalshimshi.betterstips.ui.components.displayText
+import io.github.eyalshimshi.betterstips.ui.components.NewDot
+import androidx.compose.material3.BadgedBox
+import io.github.eyalshimshi.betterstips.util.BioMark
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.foundation.text.selection.SelectionContainer
 
 /**
  * A social-style profile (SPEC-02 §7): photo, counts, bio, the credibility gauge, activity graphs and the thanks
@@ -263,8 +268,12 @@ fun UserProfileScreen(
                         }
                     }
                     if (isMe) {
+                        // A new option since the update (v0.27, D-217): a dot on the way to Settings.
+                        val news by LocalAppContainer.current.featureNews.unseen.collectAsStateWithLifecycle()
                         IconButton(onClick = onOpenSettings) {
-                            Icon(Icons.Outlined.Settings, contentDescription = stringResource(R.string.settings_title))
+                            BadgedBox(badge = { if (news.isNotEmpty()) NewDot() }) {
+                                Icon(Icons.Outlined.Settings, contentDescription = stringResource(R.string.settings_title))
+                            }
                         }
                     }
                 },
@@ -440,23 +449,30 @@ fun UserProfileScreen(
         )
     }
     if (editingBio) {
+        // The words only (v0.27, D-211): Stips++'s block and the Stips+ mark go back in front of them on save.
+        val marked = LocalAppSettings.current.showStipsPlus
+        val raw = state.page?.bio
         BioDialog(
-            initial = state.page?.bio.orEmpty(),
+            initial = BioMark.visible(raw),
+            max = BioMark.roomFor(raw, marked),
             onSave = {
                 editingBio = false
-                vm.saveBio(it)
+                vm.saveBio(BioMark.compose(raw, it.trim(), marked))
             },
             onDismiss = { editingBio = false },
         )
     }
     if (promoOpen && profile != null) {
-        val bio = state.page?.bio
+        val marked = LocalAppSettings.current.showStipsPlus
+        val raw = state.page?.bio
+        val bio = BioMark.visible(raw).ifBlank { null }
         BioPromoDialog(
             bio = bio,
             female = profile.female,
+            room = BioMark.roomFor(raw, marked),
             onConfirm = {
                 promoOpen = false
-                vm.saveBio(BioPromo.appended(bio, profile.female))
+                vm.saveBio(BioMark.compose(raw, BioPromo.appended(bio, profile.female), marked))
             },
             onDismiss = { promoOpen = false },
         )
@@ -677,8 +693,9 @@ private fun ProfileHeaderBody(
         val memberFor = memberForText(page?.activeSince)
         // Stips+'s special accounts: their badge comes first (#12).
         val special = SpecialAccounts.badge(profile.userId)
-        // Their bio says they use Stips+ (v0.16): read from the profile already loaded, no request of its own.
-        val usesStipsPlus = BioPromo.has(page?.bio)
+        // Their bio says they use Stips+ (v0.16), by its line or its invisible mark (v0.27): read from the profile
+        // already loaded, no request of its own.
+        val usesStipsPlus = BioMark.recognized(page?.bio)
         if (badges.isNotEmpty() || verifiedLabel != null || age != null || memberFor != null || special != null || usesStipsPlus) {
             Spacer(Modifier.height(8.dp))
             FlowRow(
@@ -699,10 +716,12 @@ private fun ProfileHeaderBody(
                 if (memberFor != null) InfoPill(Icons.Outlined.CalendarMonth, memberFor)
             }
         }
-        val bio = page?.bio
-        if (bio != null) {
+        // What people read: without Stips++'s block and the Stips+ mark (v0.27), which the developer's x-ray shows.
+        val rawBio = page?.bio
+        val bio = rawBio?.let { BioMark.visible(it) }?.takeIf { it.isNotBlank() }
+        if (bio != null || (expert && rawBio != null)) {
             Spacer(Modifier.height(10.dp))
-            BioBlock(bio)
+            BioBlock(bio.orEmpty(), raw = rawBio.takeIf { expert })
         }
         if (onMessage != null || isMe) {
             Spacer(Modifier.height(14.dp))
@@ -735,12 +754,14 @@ private fun ProfileHeaderBody(
 
 /**
  * A bio as Stips shows it (#29): centered, on a soft block of its own, and when it ends with a `~quote~` line, that
- * line under the rest as "~ quote ~", smaller and lighter. Links open like links in answers: Stips ones in the app,
- * the rest in the browser (#12).
+ * line under the rest as "~ quote ~", smaller and lighter. Links open like links in answers, in the quote too (v0.27):
+ * Stips ones in the app, the rest in the browser (#12). With [raw] (the developer's, D-208), an X-ray shows the bio as
+ * stored, its invisible characters by their codes, and what its blocks say (v0.27).
  */
 @Composable
-private fun BioBlock(bio: String) {
+private fun BioBlock(bio: String, raw: String? = null) {
     val parsed = remember(bio) { BioText.parse(bio) }
+    var xray by rememberSaveable { mutableStateOf(false) }
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -759,16 +780,48 @@ private fun BioBlock(bio: String) {
             }
             val quote = parsed.quote
             if (quote != null) {
-                Text(
+                LinkifiedText(
                     "~ $quote ~",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
-                    textAlign = TextAlign.Center,
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                        textAlign = TextAlign.Center,
+                    ),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 12.dp),
                 )
             }
+            if (raw != null) {
+                TextButton(onClick = { xray = !xray }) {
+                    Icon(Icons.Outlined.Code, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(if (xray) R.string.bio_xray_hide else R.string.bio_xray))
+                }
+                if (xray) BioXray(raw)
+            }
+        }
+    }
+}
+
+/** The developer's x-ray of a bio (v0.27): the blocks it starts with, then every character, invisible ones by code. */
+@Composable
+private fun BioXray(raw: String) {
+    val lines = remember(raw) { BioMark.describe(raw) }
+    val shown = remember(raw) { BioMark.xray(raw) }
+    val invisible = remember(raw) { raw.count(BioMark::isInvisible) }
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                .padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            val mono = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace, textDirection = TextDirection.Ltr)
+            Text("${raw.length} chars, $invisible invisible", style = mono, color = MaterialTheme.colorScheme.primary)
+            lines.forEach { Text(it, style = mono, color = MaterialTheme.colorScheme.primary) }
+            SelectionContainer { Text(shown, style = mono) }
         }
     }
 }
@@ -1020,10 +1073,10 @@ private fun FloweredAnswerCard(answer: Answer, onClick: () -> Unit) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             val title = answer.parentTitle
             if (title != null) {
-                Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(displayText(title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             Text(
-                answer.text,
+                displayText(answer.text),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 4,
@@ -1117,7 +1170,7 @@ private fun <T> PagingFooter(paged: Paged<T>, emptyText: String, onLoadMore: () 
 }
 
 @Composable
-private fun BioDialog(initial: String, onSave: (String) -> Unit, onDismiss: () -> Unit) {
+private fun BioDialog(initial: String, max: Int, onSave: (String) -> Unit, onDismiss: () -> Unit) {
     var text by rememberSaveable { mutableStateOf(initial) }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1126,9 +1179,9 @@ private fun BioDialog(initial: String, onSave: (String) -> Unit, onDismiss: () -
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     value = text,
-                    onValueChange = { text = it.take(BIO_MAX) },
+                    onValueChange = { text = it.take(max) },
                     placeholder = { Text(stringResource(R.string.profile_bio_hint)) },
-                    supportingText = { Text("${text.length} / $BIO_MAX") },
+                    supportingText = { Text("${text.length} / $max") },
                     minLines = 3,
                     maxLines = 8,
                     modifier = Modifier.fillMaxWidth(),
@@ -1263,12 +1316,13 @@ private fun PromoButton(onClick: () -> Unit) {
 
 /**
  * What the bio button adds (#12): the exact line, a promise that the bio stays as it is, and when the line doesn't
- * fit Stips' 1000 characters (#29), how many it would take. A bio's `~quote~` line stays last, under it.
+ * fit Stips' 1000 characters (#29), how many it would take. A bio's `~quote~` line stays last, under it. [room]: what
+ * the words may take next to the invisible blocks (v0.27).
  */
 @Composable
-private fun BioPromoDialog(bio: String?, female: Boolean, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+private fun BioPromoDialog(bio: String?, female: Boolean, room: Int, onConfirm: () -> Unit, onDismiss: () -> Unit) {
     val length = BioPromo.lengthWith(bio, female)
-    val fits = length <= BioPromo.BIO_MAX
+    val fits = length <= room
     val quote = remember(bio) { bio?.let { BioText.parse(it).quote } }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1290,7 +1344,7 @@ private fun BioPromoDialog(bio: String?, female: Boolean, onConfirm: () -> Unit,
                 )
                 if (!fits) {
                     Text(
-                        stringResource(R.string.bio_promo_too_long, length, BioPromo.BIO_MAX),
+                        stringResource(R.string.bio_promo_too_long, length, room),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                     )

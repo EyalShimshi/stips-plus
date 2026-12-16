@@ -30,6 +30,7 @@ import io.github.eyalshimshi.betterstips.data.model.ThanksMessage
 import io.github.eyalshimshi.betterstips.data.model.UnreadCounts
 import io.github.eyalshimshi.betterstips.data.model.UserProfile
 import io.github.eyalshimshi.betterstips.data.parse.Parsers
+import io.github.eyalshimshi.betterstips.util.BioMark
 import io.github.eyalshimshi.betterstips.util.PhotoRules
 import io.github.eyalshimshi.betterstips.util.StipsTime
 import kotlinx.coroutines.Dispatchers
@@ -354,7 +355,8 @@ class StipsRepository(
     suspend fun profilePage(userId: Long): ProfilePage {
         val page = Parsers.profilePage(api.call("profile.page_data", buildJsonObject { put("userid", userId) }))
             ?: throw ApiException(ApiException.BAD_RESPONSE)
-        userBadges.record(userId, page.badges)
+        // The bio comes with it: whether they use Stips+, for the "+" by their name (v0.27, D-212).
+        userBadges.record(userId, page.badges, stipsPlus = BioMark.recognized(page.bio))
         return page
     }
 

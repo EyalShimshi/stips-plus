@@ -24,6 +24,7 @@ import io.github.eyalshimshi.betterstips.util.AnswerSort
 import io.github.eyalshimshi.betterstips.util.EmojiFilter
 import io.github.eyalshimshi.betterstips.util.JumpRules
 import io.github.eyalshimshi.betterstips.util.ReplyRefs
+import io.github.eyalshimshi.betterstips.util.VoteCounts
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
@@ -511,14 +512,16 @@ class QuestionViewModel(
     fun vote(answer: Answer, direction: Int) {
         val newVote = if (answer.userVote == direction) 0 else direction
         val delta = newVote - answer.userVote
-        updateAnswer(answer.id) { it.copy(userVote = newVote, score = it.score + delta) }
+        updateAnswer(answer.id) {
+            it.copy(userVote = newVote, score = it.score + delta, votesCount = VoteCounts.countAfter(it.votesCount, it.userVote, newVote))
+        }
         viewModelScope.launch {
             try {
                 repository.vote(answer.id, newVote)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                updateAnswer(answer.id) { it.copy(userVote = answer.userVote, score = answer.score) }
+                updateAnswer(answer.id) { it.copy(userVote = answer.userVote, score = answer.score, votesCount = answer.votesCount) }
                 _state.update { it.copy(message = QuestionMessage.VoteFailed) }
             }
         }

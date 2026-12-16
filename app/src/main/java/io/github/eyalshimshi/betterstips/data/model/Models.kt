@@ -142,6 +142,8 @@ data class Answer(
      * answers on their own anonymous question show the nickname they asked under.
      */
     val displayName: String? = null,
+    /** How many voted on it (`votes_count`), for its likes and dislikes apart (v0.27, D-213); null when Stips didn't say. */
+    val votesCount: Int? = null,
     /** The item as Stips sent it (compact JSON), for expert mode (#8). */
     val raw: String? = null,
 ) {

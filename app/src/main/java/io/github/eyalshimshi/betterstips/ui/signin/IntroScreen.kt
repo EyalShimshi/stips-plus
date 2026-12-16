@@ -102,9 +102,10 @@ import io.github.eyalshimshi.betterstips.ui.settings.languageLabel
 import io.github.eyalshimshi.betterstips.util.AppLanguage
 import io.github.eyalshimshi.betterstips.util.ReplyRefs
 import io.github.eyalshimshi.betterstips.util.SwipeRules
+import io.github.eyalshimshi.betterstips.ui.settings.VotesPreview
 
-/** The intro's steps, in order (#12); swipes since v0.16, the language first since v0.21 (#32). */
-private enum class IntroStep { Language, Welcome, Look, Home, Replies, Swipes, Account, Notifications, Done }
+/** The intro's steps, in order (#12); swipes since v0.16, the language first since v0.21 (#32), votes since v0.27. */
+private enum class IntroStep { Language, Welcome, Look, Home, Replies, Votes, Swipes, Account, Notifications, Done }
 
 /**
  * The first screen after installing (#8). Since #12 it's a short intro that sets the app up: the language (#32), the
@@ -202,6 +203,7 @@ fun IntroScreen(onFinish: () -> Unit, modifier: Modifier = Modifier) {
                             IntroStep.Look -> LookStep(settings)
                             IntroStep.Home -> HomeStep(settings)
                             IntroStep.Replies -> RepliesStep(settings)
+                            IntroStep.Votes -> VotesStep(settings)
                             IntroStep.Swipes -> SwipesStep(settings)
                             IntroStep.Account -> AccountStep(onGuest = { next() }, onNext = { next() })
                             IntroStep.Notifications -> NotificationsStep(notificationsOn)
@@ -224,7 +226,7 @@ fun IntroScreen(onFinish: () -> Unit, modifier: Modifier = Modifier) {
                             TextButton(onClick = { skip() }) { Text(stringResource(R.string.intro_skip)) }
                             Button(onClick = { next() }) { Text(stringResource(R.string.intro_start)) }
                         }
-                        IntroStep.Look, IntroStep.Home, IntroStep.Replies, IntroStep.Swipes -> {
+                        IntroStep.Look, IntroStep.Home, IntroStep.Replies, IntroStep.Votes, IntroStep.Swipes -> {
                             Button(onClick = { next() }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.intro_next)) }
                         }
                         // Signing in, or going on as a guest, are the step's own buttons.
@@ -315,7 +317,7 @@ private fun IntroTopBar(showBack: Boolean, onBack: () -> Unit, position: Int, co
 }
 
 /** The steps with choices, where "Skip" goes straight to signing in. */
-private val CHOICE_STEPS = setOf(IntroStep.Look, IntroStep.Home, IntroStep.Replies, IntroStep.Swipes)
+private val CHOICE_STEPS = setOf(IntroStep.Look, IntroStep.Home, IntroStep.Replies, IntroStep.Votes, IntroStep.Swipes)
 
 /** A step's title and words; with [accentCarets], the carets in the words show in the accent color, as in the picture. */
 @Composable
@@ -564,6 +566,23 @@ private fun RepliesStep(settings: AppSettings) {
         stringResource(R.string.intro_replies_both),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+/**
+ * Likes and dislikes apart (v0.27, D-213): a picture of an answer's votes, which changes with the switch. Settings →
+ * Questions and answers has the same switch at its top.
+ */
+@Composable
+private fun VotesStep(settings: AppSettings) {
+    val store = LocalAppContainer.current.settings
+    StepHeader(stringResource(R.string.intro_votes_title), stringResource(R.string.intro_votes_body))
+    VotesPreview(split = settings.splitVotes)
+    SwitchLine(
+        title = stringResource(R.string.settings_split_votes),
+        summary = stringResource(R.string.settings_split_votes_summary),
+        checked = settings.splitVotes,
+        onChange = { on -> store.update { it.copy(splitVotes = on) } },
     )
 }
 

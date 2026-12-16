@@ -107,6 +107,11 @@
             android:name=".notify.ChatActionReceiver"
             android:exported="false" />
 
+        <!-- Stop updates and Mark as read on a question's notification (v0.27); only the app's own notifications call it. -->
+        <receiver
+            android:name=".notify.UpdateActionReceiver"
+            android:exported="false" />
+
         <!-- The "Hot right now" home-screen widget (D-51). -->
         <receiver
             android:name=".widget.HotWidgetReceiver"

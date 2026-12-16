@@ -424,6 +424,16 @@ class ConversationViewModel(
         } catch (e: Exception) {
             // The top bar keeps the name it was opened with.
         }
+        // Whether they use Stips+, for the "+" by their name (v0.27, D-212): their profile page, once a day.
+        if (repository.userBadges.needsLookup(userId)) {
+            try {
+                repository.profilePage(userId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // No mark this time.
+            }
+        }
     }
 
     /** Messages newer than the last one shown. Returns false when the check failed, so the caller can slow down. */

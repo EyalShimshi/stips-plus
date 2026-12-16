@@ -81,12 +81,15 @@ import io.github.eyalshimshi.betterstips.ui.theme.LocalIsDark
 import io.github.eyalshimshi.betterstips.ui.theme.SchemeGenerator
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
+import io.github.eyalshimshi.betterstips.util.CompatText
 import io.github.eyalshimshi.betterstips.util.Links
 import io.github.eyalshimshi.betterstips.util.StipsTime
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.Instant
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.time.temporal.ChronoUnit
+import androidx.compose.material3.Badge
 
 val LocalAppContainer = staticCompositionLocalOf<AppContainer> { error("AppContainer not provided") }
 
@@ -363,7 +366,51 @@ fun NameWithMark(author: Author, style: TextStyle, color: Color, modifier: Modif
             val markSize = if (style.fontSize.isSp) with(LocalDensity.current) { style.fontSize.toDp() } + 2.dp else 16.dp
             VerifiedMark(author, markSize)
         }
+        if (usesStipsPlus(author)) {
+            Spacer(Modifier.width(2.dp))
+            StipsPlusMark(style)
+        }
     }
+}
+
+/**
+ * Whether [author]'s bio says they use Stips+ (v0.27, D-212), as far as the app knows: from the profiles it already
+ * read, never a request of its own. Redraws when it learns it.
+ */
+@Composable
+fun usesStipsPlus(author: Author): Boolean {
+    val userId = author.userId
+    if (userId == null || author.anonymous) return false
+    return usesStipsPlus(userId)
+}
+
+/** [usesStipsPlus] for a user id. */
+@Composable
+fun usesStipsPlus(userId: Long): Boolean {
+    val badges = LocalAppContainer.current.userBadges
+    val version by badges.version.collectAsStateWithLifecycle()
+    return remember(userId, version) { badges.usesStipsPlus(userId) }
+}
+
+/** The small "+" after a Stips+ user's name (v0.27, D-212), in the theme's accent, as big as the name. */
+@Composable
+fun StipsPlusMark(style: TextStyle, modifier: Modifier = Modifier) {
+    val label = stringResource(R.string.stips_plus_user_mark)
+    Text(
+        "+",
+        style = style,
+        color = MaterialTheme.colorScheme.primary,
+        fontWeight = FontWeight.Black,
+        maxLines = 1,
+        modifier = modifier.semantics { contentDescription = label },
+    )
+}
+
+/** The dot by something new an update brought, and on each step that leads to it (v0.27, D-217): Material's badge. */
+@Composable
+fun NewDot(modifier: Modifier = Modifier) {
+    val label = stringResource(R.string.new_feature_dot)
+    Badge(modifier.semantics { contentDescription = label })
 }
 
 /** The blue check by organizations working inside Stips, and by Stips' own system account (#8). */
@@ -406,8 +453,9 @@ fun QuestionRow(
     pinned: Boolean = question.userPinned,
 ) {
     val pinCount = (question.pinCount + if (pinned == question.userPinned) 0 else if (pinned) 1 else -1).coerceAtLeast(0)
+    val title = displayText(question.title)
     val description = listOf(
-        question.title,
+        title,
         answersText(question.answerCount),
         pinsText(pinCount),
         authorName(question.author),
@@ -415,7 +463,7 @@ fun QuestionRow(
     ).filter { it.isNotBlank() }.joinToString(", ")
     ListItem(
         headlineContent = {
-            Text(question.title, maxLines = 3, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
+            Text(title, maxLines = 3, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
         },
         supportingContent = { QuestionMetaRow(question, Modifier.padding(top = 6.dp), pinCount = pinCount, pinned = pinned) },
         leadingContent = { CoverArt(question, channel?.seedColor, 56.dp) },
@@ -504,6 +552,13 @@ fun shortAgoText(instant: Instant?): String {
 /** A span of text that leads to another item (a reply's caret pointer, v0.10): [id] is what [LinkifiedText] reports. */
 data class TextTarget(val range: IntRange, val id: Long)
 
+/**
+ * [text] (a title, a preview, a name) as shown: what other Stips apps write for emoji and repeated letters, as they
+ * meant it (v0.27, D-214, D-215). [LinkifiedText] does the same by itself.
+ */
+@Composable
+fun displayText(text: String): String = remember(text) { CompatText.display(text) }
+
 /** Text with tappable links; long-press selects and copies (F-06). [targets] are tappable spans reported to [onTarget]. */
 @Composable
 fun LinkifiedText(
@@ -522,10 +577,16 @@ fun LinkifiedText(
     val linkColor = MaterialTheme.colorScheme.primary
     val currentOnTarget by rememberUpdatedState(onTarget)
     val annotated = remember(text, linkColor, targets) {
-        val urls = Links.find(text)
+        // What other Stips apps write for emoji and repeated letters, as they meant it (v0.27, D-214, D-215); the
+        // pointers move with their words.
+        val shown = CompatText.decode(text)
+        val body = shown.text
+        val moved = if (shown.changed) targets.map { it.copy(range = shown.range(it.range)) } else targets
+        val urls = Links.find(body)
         // Pointers inside a link stay part of the link.
-        val kept = targets.filter { t ->
-            t.range.first >= 0 && t.range.last < text.length && urls.none { it.first <= t.range.last && t.range.first <= it.last }
+        val kept = moved.filter { t ->
+            t.range.first >= 0 && t.range.last < body.length && !t.range.isEmpty() &&
+                urls.none { it.first <= t.range.last && t.range.first <= it.last }
         }
         val spans: List<Pair<IntRange, TextTarget?>> =
             (urls.map { range -> Pair<IntRange, TextTarget?>(range, null) } + kept.map { Pair<IntRange, TextTarget?>(it.range, it) })
@@ -534,8 +595,8 @@ fun LinkifiedText(
             var last = 0
             for ((range, target) in spans) {
                 if (range.first < last) continue
-                append(text.substring(last, range.first))
-                val piece = text.substring(range)
+                append(body.substring(last, range.first))
+                val piece = body.substring(range)
                 if (target == null) {
                     withLink(LinkAnnotation.Url(piece, TextLinkStyles(SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline)))) {
                         append(piece)
@@ -550,7 +611,7 @@ fun LinkifiedText(
                 }
                 last = range.last + 1
             }
-            append(text.substring(last))
+            append(body.substring(last))
         }
     }
     if (!selectable) {

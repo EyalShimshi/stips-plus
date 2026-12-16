@@ -58,6 +58,7 @@ import io.github.eyalshimshi.betterstips.ui.feeds.feedOrderLabel
 import io.github.eyalshimshi.betterstips.ui.user.badgeLabel
 import io.github.eyalshimshi.betterstips.util.ChatLinks
 import io.github.eyalshimshi.betterstips.util.Links
+import io.github.eyalshimshi.betterstips.ui.components.displayText
 
 /**
  * What [target] shows, read once per app session and only once its card is on screen; null until it's known, and when
@@ -129,7 +130,7 @@ private fun QuestionCardContent(question: Question, content: Color) {
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                question.title,
+                displayText(question.title),
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
                 color = content,
@@ -299,7 +300,7 @@ private fun shortLink(link: String): String {
 internal fun ChatAboutBar(questionId: Long, onRemove: () -> Unit) {
     val target = remember(questionId) { ChatLinks.Target.Question(questionId, ChatLinks.questionLink(questionId)) }
     val card = rememberPreview(target)
-    val title = (card.preview as? LinkPreviews.Preview.OfQuestion)?.question?.title ?: shortLink(target.link)
+    val title = (card.preview as? LinkPreviews.Preview.OfQuestion)?.question?.title?.let { displayText(it) } ?: shortLink(target.link)
     val accent = MaterialTheme.colorScheme.primary
     Row(
         verticalAlignment = Alignment.CenterVertically,

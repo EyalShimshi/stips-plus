@@ -40,6 +40,7 @@ Only `stips.co.il` ever gets your session. Every other connection is made withou
 - `www.pinterest.com`, `pin.it`, `api.pinterest.com` and `i.pinimg.com`, only when you open a Pinterest link (since v0.27): Pinterest's short answer about the pin, then the picture. A pin.it link's redirects are followed only while they stay on Pinterest.
 - `www.youtube.com`, `open.spotify.com`, `i.ytimg.com` and Spotify's image servers (`i.scdn.co`, `mosaic.scdn.co`, `*.spotifycdn.com`), when a YouTube or Spotify link's card shows (since v0.27): the card asks the site for the title and picture as soon as it's on screen, so YouTube or Spotify sees your phone's address then, as when a browser shows a link preview. With images off, no picture is loaded.
 - `media.vocaroo.com` and `media1.vocaroo.com`, only when you press ▶ on a Vocaroo recording.
+- GIF and sticker sites, when a post by a Stips++ user (MIC986's extension) has one on screen (since v0.27): `media.giphy.com`, `media.tenor.com` and `tenor.com`, `i.imgur.com`, `static.klipy.com`, `commons.wikimedia.org` and `upload.wikimedia.org`, `fonts.gstatic.com` (Google's animated emoji) and `www.gstatic.com` (Gboard's stickers). The picture loads as it shows, like any picture in a post, so that site sees your phone's address. With images off, none loads.
 - `api.github.com` and `raw.githubusercontent.com`, to check for a new version and for announcements.
 - `github.com`, only when you tap *Update*.
 - `cse.google.com` and Google's other addresses for it (its scripts, result pictures and ads), only when you search questions (since v0.26). The words you search go to Google, as on the site: Stips' own search box is a Google search engine for Stips (`009624935971197767024:h50bn5qyw4s`), and Stips+ uses that same engine. Its results show on a page of the app's own, in a WebView without third-party cookies. The page has no way into the app: Stips+ gives it the search and its order and gets back only which result you tapped, then opens that itself ([SearchWebView.kt](app/src/main/java/io/github/eyalshimshi/betterstips/ui/search/SearchWebView.kt)).
@@ -59,6 +60,10 @@ The lock guards the screen, not the files: it stops someone holding your unlocke
 ## Links from other apps
 
 Like any app's main screen, Stips+'s can be opened by other apps on the phone, with a link. A Stips link opens that question, profile or chat, and nothing more: a team notice, notifications to mark read, or the name shown on a chat come only with Stips+'s own notifications and chats widget, which carry a key made on your phone. Since v0.27 that includes a chat's name: before, another app could open a chat under any name, such as "מערכת סטיפס", until the real one loaded (thanks to Fallen, who found it). Websites can open only Stips' own https links in the app.
+
+## The Stips+ mark in your bio
+
+Since v0.27, Stips+ adds 16 invisible characters to the start of your bio on Stips (after the block of the Stips++ extension, if you use it), so other Stips+ users see a small "+" by your name. Nobody sees them: not on the site, not in the official app, not in Stips+. They say only "I use Stips+" and a version; nothing about you, your phone or your account ([BioMark.kt](app/src/main/java/io/github/eyalshimshi/betterstips/util/BioMark.kt)). Stips+ checks your bio for them at most once a day, and never adds them to an empty bio or to one with no room left. Settings → Privacy and safety → *Show I use Stips+* off takes them out. The words of your bio, and Stips++'s block, stay exactly as they are. To know who uses Stips+, the app reads the profile pages it already reads for moderator marks; it doesn't look anyone up just for the "+".
 
 ## Rooted phones
 
@@ -105,6 +110,8 @@ Stips+ isn't made, checked or endorsed by Stips. It's free software under the [G
 - **הסיסמה** נשלחת לסטיפס פעם אחת ולא נשמרת. נשמר רק אסימון ההתחברות, מוצפן במפתח של מאגר המפתחות של אנדרואיד, שלא יוצא מהטלפון.
 - **חיפוש שאלות** עובר דרך מנוע החיפוש של גוגל שהאתר של סטיפס עצמו משתמש בו, כך שמילות החיפוש נשלחות לגוגל, כמו כשמחפשים באתר, וגוגל עשוי להציג שם מודעות משלו. החיפושים האחרונים נשמרים רק בטלפון.
 - **קישורים של יוטיוב וספוטיפיי** מוצגים ככרטיס עם תמונה וכותרת, שנטענים מיוטיוב או מספוטיפיי ברגע שהכרטיס על המסך. קישור של פינטרסט נפתח בתמונה עצמה, מפינטרסט, רק כשלוחצים עליו. הטיוטות (בשיחות ובתשובות) נשמרות רק בטלפון.
+- **גיפים וסטיקרים** שמשתמשי סטיפס++ מפרסמים נטענים מהאתר שלהם (GIPHY, Tenor, ויקימדיה, גוגל) כשהם על המסך, כמו כל תמונה בפוסט.
+- **הסימן בביו:** Stips+ מוסיף לתחילת הביו שלך 16 תווים בלתי נראים שאומרים רק "אני משתמש ב־Stips+", כדי שמשתמשי Stips+ אחרים יראו + ליד השם שלך. לא בביו ריק, ולא כשאין מקום. אפשר לכבות: הגדרות ← פרטיות ובטיחות.
 - **בהגדרות, בעמוד פרטיות ובטיחות:** הסתרה באפליקציות האחרונות, חסימת צילומי מסך, ונעילת השיחות בטביעת אצבע, בזיהוי פנים או בנעילת המסך.
 - **בטלפון עם רוט** כל אפליקציה חשופה, גם הרשמית וגם הדפדפן. Stips+ לא מעמיד פנים שזה אחרת.
 - **כל גרסה** נבנית ב-GitHub מהקוד הפתוח, עם אישור חתום שאפשר לבדוק (`gh attestation verify`), וחתומה תמיד באותו מפתח.

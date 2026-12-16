@@ -147,6 +147,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import io.github.eyalshimshi.betterstips.ui.components.displayText
 
 data class NotificationsState(
     val items: List<StipsNotification> = emptyList(),
@@ -820,7 +821,7 @@ private fun NotificationRow(
                     )
                 }
                 Text(
-                    text,
+                    displayText(text),
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = if (isNew) FontWeight.SemiBold else FontWeight.Normal,
                     maxLines = if (team) 3 else 2,
@@ -830,7 +831,7 @@ private fun NotificationRow(
                 val title = glance?.title?.takeIf { it.isNotBlank() && !text.contains(it) }
                 if (title != null) {
                     Text(
-                        title,
+                        displayText(title),
                         style = MaterialTheme.typography.labelMedium,
                         color = colors.onSurfaceVariant,
                         maxLines = 1,
@@ -972,7 +973,7 @@ internal fun TeamNoticeDialog(item: StipsNotification, points: Int?, onOpen: (()
         title = { Text(stringResource(teamLabel(kind))) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(item.text, style = MaterialTheme.typography.bodyLarge)
+                Text(displayText(item.text), style = MaterialTheme.typography.bodyLarge)
                 val note = item.note?.takeIf { it.isNotBlank() && it != item.text }
                 if (note != null) {
                     Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {

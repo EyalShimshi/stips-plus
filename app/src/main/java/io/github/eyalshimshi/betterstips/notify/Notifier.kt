@@ -55,6 +55,7 @@ import io.github.eyalshimshi.betterstips.data.model.SITE_URL
 import io.github.eyalshimshi.betterstips.data.model.StipsNotification
 import io.github.eyalshimshi.betterstips.diag.NetLog
 import io.github.eyalshimshi.betterstips.ui.lock.DeviceAuth
+import io.github.eyalshimshi.betterstips.util.CompatText
 import io.github.eyalshimshi.betterstips.util.JumpRules
 import io.github.eyalshimshi.betterstips.util.NotificationCategories
 import io.github.eyalshimshi.betterstips.util.NotificationKinds
@@ -170,6 +171,16 @@ object Notifier {
     const val EXTRA_CHAT_USER = "io.github.eyalshimshi.betterstips.extra.CHAT_USER"
     const val EXTRA_CHAT_NAME = "io.github.eyalshimshi.betterstips.extra.CHAT_NAME"
     const val KEY_REPLY_TEXT = "io.github.eyalshimshi.betterstips.extra.REPLY_TEXT"
+
+    /** Stop updates and Mark as read on a question's notification (v0.27, D-218), handled by [UpdateActionReceiver]. */
+    const val ACTION_UPDATE_STOP = "io.github.eyalshimshi.betterstips.action.UPDATE_STOP"
+    const val ACTION_UPDATE_READ = "io.github.eyalshimshi.betterstips.action.UPDATE_READ"
+    private const val EXTRA_UPDATE_TAG = "io.github.eyalshimshi.betterstips.extra.UPDATE_TAG"
+    private const val EXTRA_UPDATE_ID = "io.github.eyalshimshi.betterstips.extra.UPDATE_ID"
+    private const val EXTRA_UPDATE_QUESTION = "io.github.eyalshimshi.betterstips.extra.UPDATE_QUESTION"
+
+    /** How long "Updates stopped" stays in the shade. */
+    private const val STOPPED_SHOWN_MS = 4_000L
 
     /** The sender's photo on a chat's notification, in px (v0.27): Stips' 200 px copy, drawn as a circle. */
     private const val SENDER_PHOTO_PX = 192
@@ -551,7 +562,7 @@ object Notifier {
         val kind = NotificationKinds.kind(notification)
         val team = NotificationKinds.fromTeam(kind)
         val title = context.getString(if (team) R.string.notification_team_title else R.string.notification_title)
-        val text = if (team) {
+        val said = if (team) {
             listOfNotNull(
                 notification.text.takeIf { it.isNotBlank() },
                 notification.note?.takeIf { it.isNotBlank() && it != notification.text },
@@ -562,10 +573,13 @@ object Notifier {
         } else {
             notification.text
         }
+        // A question's title as other Stips apps wrote it, emoji and all (v0.27, D-214).
+        val text = CompatText.display(said)
         val (tag, id) = if (questionId != null) TAG_QUESTION to questionId.toInt() else TAG_UPDATE to notification.id.toInt()
         val ids = updates.map { it.id }.toLongArray()
         val open = if (team) openNotice(context, notification, id, ids) else openApp(context, link, id, focus, ids)
-        val builder = NotificationCompat.Builder(context, channelOf(NotificationCategories.of(notification)))
+        val category = NotificationCategories.of(notification)
+        val builder = NotificationCompat.Builder(context, channelOf(category))
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title)
             .setContentText(text)
@@ -575,7 +589,86 @@ object Notifier {
             .setContentIntent(open)
             .setAutoCancel(true)
         if (kind == NotificationKinds.Kind.Flower) builder.setColor(FLOWER_COLOR)
+        if (!team) updateActions(context, category, questionId, tag, id, ids).forEach { builder.addAction(it) }
         notification.time?.let { builder.setWhen(it.toEpochMilli()).setShowWhen(true) }
+        show(context, tag, id, builder)
+    }
+
+    /**
+     * Stop updates and Mark as read on a question's notification (v0.27, D-218); Mark as read alone on a flower's or a
+     * thanks message's. Stips' team's notices have neither: they open in full.
+     */
+    private fun updateActions(
+        context: Context,
+        category: NotificationCategories.Category,
+        questionId: Long?,
+        tag: String,
+        id: Int,
+        ids: LongArray,
+    ): List<NotificationCompat.Action> {
+        if (category == NotificationCategories.Category.System) return emptyList()
+        fun pending(action: String) = PendingIntent.getBroadcast(
+            context,
+            id,
+            Intent(context, UpdateActionReceiver::class.java).apply {
+                this.action = action
+                // Each notification its own intents, so one's action never lands on another.
+                data = Uri.parse("stipsplus://update/$tag/$id")
+                putExtra(EXTRA_UPDATE_TAG, tag)
+                putExtra(EXTRA_UPDATE_ID, id)
+                questionId?.let { putExtra(EXTRA_UPDATE_QUESTION, it) }
+                putExtra(EXTRA_IDS, ids)
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        return buildList {
+            if (category == NotificationCategories.Category.Updates && questionId != null) {
+                add(
+                    NotificationCompat.Action.Builder(R.drawable.ic_notifications_off, context.getString(R.string.notification_stop_updates), pending(ACTION_UPDATE_STOP))
+                        .setShowsUserInterface(false)
+                        .build(),
+                )
+            }
+            add(
+                NotificationCompat.Action.Builder(R.drawable.ic_done, context.getString(R.string.chat_mark_read), pending(ACTION_UPDATE_READ))
+                    .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_MARK_AS_READ)
+                    .setShowsUserInterface(false)
+                    .build(),
+            )
+        }
+    }
+
+    /**
+     * Stop updates or Mark as read, from a question's notification (v0.27, D-218): either way it goes, and its updates
+     * are read in the bell, as a tap would make them. Stop updates also tells Stips to send no more about the question,
+     * as the question's own switch does, and says for a moment that it did (or, when it couldn't, how to do it there).
+     */
+    suspend fun onUpdateAction(context: Context, container: AppContainer, intent: Intent) {
+        val tag = intent.getStringExtra(EXTRA_UPDATE_TAG) ?: return
+        val id = intent.getIntExtra(EXTRA_UPDATE_ID, 0)
+        cancel(context, tag, id)
+        val ids = intent.getLongArrayExtra(EXTRA_IDS)?.toList().orEmpty()
+        container.session.session.value.userId?.let { container.seenNotifications.markHandled(it, ids) }
+        if (intent.action != ACTION_UPDATE_STOP) return
+        val questionId = intent.getLongExtra(EXTRA_UPDATE_QUESTION, 0L).takeIf { it > 0L } ?: return
+        val stopped = try {
+            container.repository.setFollowing(questionId, false)
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            NetLog.event("notifications", "updates not stopped: ${e.javaClass.simpleName}")
+            false
+        }
+        val text = context.getString(if (stopped) R.string.notification_updates_stopped else R.string.notification_updates_not_stopped)
+        val builder = NotificationCompat.Builder(context, channelOf(NotificationCategories.Category.Updates))
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setSilent(true)
+            .setContentIntent(openApp(context, "$SITE_URL/ask/$questionId", id))
+            .setAutoCancel(true)
+        if (stopped) builder.setTimeoutAfter(STOPPED_SHOWN_MS)
         show(context, tag, id, builder)
     }
 
@@ -976,6 +1069,23 @@ class ChatActionReceiver : BroadcastReceiver() {
                         Notifier.ACTION_MARK_READ -> Notifier.markRead(app, container, userId)
                     }
                 }
+            } finally {
+                pending.finish()
+            }
+        }
+    }
+}
+
+/** Stop updates and Mark as read on a question's notification (v0.27, D-218); only the app's own notifications reach it. */
+class UpdateActionReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != Notifier.ACTION_UPDATE_STOP && intent.action != Notifier.ACTION_UPDATE_READ) return
+        val app = context.applicationContext as? StipsApp ?: return
+        val container = app.container
+        val pending = goAsync()
+        container.appScope.launch {
+            try {
+                withTimeoutOrNull(CHAT_ACTION_BUDGET_MS) { Notifier.onUpdateAction(app, container, intent) }
             } finally {
                 pending.finish()
             }

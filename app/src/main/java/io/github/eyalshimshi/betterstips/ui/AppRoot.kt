@@ -382,6 +382,11 @@ fun AppRoot(pendingLink: DeepLink?, onLinkHandled: () -> Unit) {
         AnnouncementRules.toShow(allAnnouncements, seenAnnouncements, container.updates.versionCode, testBuilds, LocalDate.now())
     }
 
+    // The invisible Stips+ mark in the bio (v0.27, D-211): on sign-in and as the app opens, at most once a day.
+    LaunchedEffect(session.userId) {
+        if (session.userId != null) container.bioMarks.check()
+    }
+
     // Unread chats and notifications: one tiny request every 10 s, only while the app is on screen and signed in,
     // and only while the request budget has room (#6). The bell counts what Stips+ knows is new (v0.17): other apps
     // on the account zero Stips' count as they read the list, so its first page is read too when that count goes up,
@@ -519,6 +524,8 @@ fun AppRoot(pendingLink: DeepLink?, onLinkHandled: () -> Unit) {
                             // A chat marked unread by hand (v0.27) puts a dot on Chats when there's no count.
                             val unreadMarks by container.chatUnreadMarks.marks.collectAsStateWithLifecycle()
                             val chatsMarked = session.userId?.let { unreadMarks[it]?.isNotEmpty() } == true
+                            // A new option an update brought (v0.27, D-217): a dot on Profile, the way to Settings.
+                            val news by container.featureNews.unseen.collectAsStateWithLifecycle()
                             BottomBar(
                                 navController,
                                 route,
@@ -526,6 +533,7 @@ fun AppRoot(pendingLink: DeepLink?, onLinkHandled: () -> Unit) {
                                 onReselect = { tabReselects.tryEmit(it) },
                                 onEnter = { if (it in REFRESHED_TABS) tabRefreshes.request(it) },
                                 chatsMarked = chatsMarked,
+                                profileDot = news.isNotEmpty(),
                             )
                         }
                     }
@@ -726,12 +734,13 @@ private fun BottomBar(
     onReselect: (String) -> Unit,
     onEnter: (String) -> Unit,
     chatsMarked: Boolean = false,
+    profileDot: Boolean = false,
 ) {
     NavigationBar {
         tabs.forEach { tab ->
             val selected = route == tab.route
             val unread = if (tab.route == Routes.CHATS) counts.messages else 0
-            val dot = tab.route == Routes.CHATS && unread <= 0 && chatsMarked
+            val dot = (tab.route == Routes.CHATS && unread <= 0 && chatsMarked) || (tab.route == Routes.PROFILE && profileDot)
             NavigationBarItem(
                 selected = selected,
                 // The bar shows only on the tabs' own screens, so the open tab is at its top level: back to its top.

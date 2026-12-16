@@ -158,6 +158,9 @@ import io.github.eyalshimshi.betterstips.widget.requestPinHotWidget
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.util.Locale
+import io.github.eyalshimshi.betterstips.data.FeatureNews
+import io.github.eyalshimshi.betterstips.ui.components.NewDot
+import androidx.compose.material.icons.outlined.AddCircleOutline
 
 /**
  * The pages of Settings (#8, rethought in #12): the main page lists them in three groups, and each opens on its
@@ -255,6 +258,7 @@ private fun MainPage(settings: AppSettings, onOpenPage: (SettingsPage) -> Unit, 
     val container = LocalAppContainer.current
     val context = LocalContext.current
     val session by container.session.session.collectAsStateWithLifecycle()
+    val news by container.featureNews.unseen.collectAsStateWithLifecycle()
     Spacer(Modifier.height(8.dp))
     AccountCard(onOpen = { onOpenPage(SettingsPage.Account) }, onSignIn = onSignIn)
 
@@ -314,6 +318,8 @@ private fun MainPage(settings: AppSettings, onOpenPage: (SettingsPage) -> Unit, 
             if (settings.replyQuotes) stringResource(R.string.settings_short_quotes) else null,
         ).ifEmpty { stringResource(R.string.settings_answers_summary) },
         icon = Icons.Outlined.Forum,
+        // A new option inside since the update (v0.27, D-217).
+        trailing = if (FeatureNews.Item.SplitVotes in news) ({ NewDot() }) else null,
     )
     val phoneOn = settings.backgroundNotifications && Notifier.canPost(context)
     GroupRow(
@@ -893,18 +899,43 @@ internal fun AnswerSwipePicture(settings: AppSettings, modifier: Modifier = Modi
     )
 }
 
-/** Answers: a picture of two answers that changes with the switches (#12), replies, swipes and times. */
+/** Answers: a picture of two answers that changes with the switches (#12), votes, replies, swipes and times. */
 @Composable
 private fun AnswersPage(settings: AppSettings) {
-    val store = LocalAppContainer.current.settings
+    val container = LocalAppContainer.current
+    val store = container.settings
     // Easy reply fixes its carets by editing the answer; below 50 credibility points Stips allows no editing (v0.13).
     val points = knownCredibility()
     val editLocked = points != null && !CredRules.canEdit(points)
+    // New since the update (v0.27, D-217): its dot shows on this visit, and goes from the way here.
+    val news by container.featureNews.unseen.collectAsStateWithLifecycle()
+    val votesNew = remember { FeatureNews.Item.SplitVotes in news }
+    LaunchedEffect(Unit) { container.featureNews.seen(FeatureNews.Item.SplitVotes) }
     RepliesPreview(
         easyReply = settings.easyReply && !editLocked,
         quotes = settings.replyQuotes,
         hideCarets = settings.hideReplyCarets,
+        splitVotes = settings.splitVotes,
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+    )
+
+    // Likes and dislikes apart (v0.27, D-213), at the top as the owner asked.
+    Spacer(Modifier.height(8.dp))
+    GroupRow(
+        title = stringResource(R.string.settings_split_votes),
+        summary = stringResource(R.string.settings_split_votes_summary),
+        index = 0,
+        count = 1,
+        onClick = { store.update { it.copy(splitVotes = !it.splitVotes) } },
+        trailing = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (votesNew) {
+                    NewDot()
+                    Spacer(Modifier.width(12.dp))
+                }
+                Switch(checked = settings.splitVotes, onCheckedChange = null)
+            }
+        },
     )
 
     GroupLabel(stringResource(R.string.settings_replies))
@@ -1136,6 +1167,7 @@ private fun PrivacyPage(settings: AppSettings, snackbar: SnackbarHostState) {
     )
     PrivacyScreenRows(settings)
     ChatLockRows(settings)
+    StipsPlusMarkRow(settings)
 
     // How Stips+ treats the account and the phone (v0.25, SECURITY.md), on GitHub.
     val context = LocalContext.current
@@ -1148,6 +1180,29 @@ private fun PrivacyPage(settings: AppSettings, snackbar: SnackbarHostState) {
         onClick = { openInBrowser(context, AppContainer.REPO_URL + "/blob/main/SECURITY.md") },
         icon = Icons.Outlined.Security,
         trailing = externalIcon(),
+    )
+}
+
+/**
+ * "Show I use Stips+" (v0.27, D-211): the invisible mark at the start of the bio, which shows other Stips+ users a "+"
+ * by the name. On by default; turning it off takes the mark out of the bio at once, and on puts it back.
+ */
+@Composable
+private fun StipsPlusMarkRow(settings: AppSettings) {
+    val container = LocalAppContainer.current
+    GroupLabel(stringResource(R.string.settings_stips_plus_group))
+    GroupRow(
+        title = stringResource(R.string.settings_show_stips_plus),
+        summary = stringResource(R.string.settings_show_stips_plus_summary),
+        index = 0,
+        count = 1,
+        onClick = {
+            container.settings.update { it.copy(showStipsPlus = !it.showStipsPlus) }
+            // Not tied to the page: leaving it at once still changes the bio.
+            container.appScope.launch { container.bioMarks.check(force = true) }
+        },
+        icon = Icons.Outlined.AddCircleOutline,
+        trailing = { Switch(checked = settings.showStipsPlus, onCheckedChange = null) },
     )
 }
 

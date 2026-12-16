@@ -80,6 +80,7 @@ import io.github.eyalshimshi.betterstips.ui.components.channelLabel
 import io.github.eyalshimshi.betterstips.ui.components.listItemMotion
 import io.github.eyalshimshi.betterstips.ui.components.tonedColors
 import io.github.eyalshimshi.betterstips.ui.feeds.LocalAddTagToFeed
+import io.github.eyalshimshi.betterstips.ui.components.displayText
 
 @Composable
 fun QuestionList(
@@ -422,7 +423,7 @@ fun SavedScreen(onBack: () -> Unit, onOpenQuestion: (Long) -> Unit) {
             }
             items(saved, key = { it.id }) { item ->
                 ListItem(
-                    headlineContent = { Text(item.title, maxLines = 3, overflow = TextOverflow.Ellipsis) },
+                    headlineContent = { Text(displayText(item.title), maxLines = 3, overflow = TextOverflow.Ellipsis) },
                     trailingContent = {
                         IconButton(onClick = { container.saved.remove(item.id) }) {
                             Icon(

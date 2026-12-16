@@ -51,6 +51,7 @@ import io.github.eyalshimshi.betterstips.ui.components.asApiException
 import io.github.eyalshimshi.betterstips.util.EditHistory
 import io.github.eyalshimshi.betterstips.util.Links
 import kotlinx.coroutines.CancellationException
+import io.github.eyalshimshi.betterstips.ui.components.displayText
 
 /**
  * An edited answer's history (v0.13, #10), as the site's "גרסאות קודמות": every version, newest first, with who made the
@@ -220,7 +221,7 @@ private fun QuestionVersionCard(version: EditHistory.QuestionVersion, question: 
             val line = parts.filter { it.isNotBlank() }.joinToString(" · ")
             Text(line, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(
-                version.title,
+                displayText(version.title),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.padding(top = 4.dp),

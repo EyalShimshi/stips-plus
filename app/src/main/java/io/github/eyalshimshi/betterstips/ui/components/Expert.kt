@@ -36,6 +36,13 @@ import io.github.eyalshimshi.betterstips.data.model.UserProfile
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import java.time.Instant
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.unit.LayoutDirection
 
 /** Pretty-printed JSON for expert mode; compact input that doesn't parse is shown as it came. */
 object ExpertJson {
@@ -45,6 +52,50 @@ object ExpertJson {
         pretty.encodeToString(JsonElement.serializer(), Json.parseToJsonElement(raw))
     } catch (e: Exception) {
         raw
+    }
+
+    /** What a piece of JSON is, for its color (v0.27). */
+    enum class Token { Key, Text, Number, Literal, Punctuation }
+
+    /**
+     * Where each key, string, number, `true`/`false`/`null` and bracket is in [json] (v0.27): the owner's ask, to read
+     * the previews more easily. Spaces get none; a broken text still gets what can be read. Pure.
+     */
+    fun tokens(json: String): List<Pair<IntRange, Token>> {
+        val out = mutableListOf<Pair<IntRange, Token>>()
+        var i = 0
+        while (i < json.length) {
+            val c = json[i]
+            when {
+                c == '"' -> {
+                    var j = i + 1
+                    while (j < json.length && json[j] != '"') j += if (json[j] == '\\') 2 else 1
+                    val end = minOf(j, json.length - 1)
+                    var k = end + 1
+                    while (k < json.length && json[k].isWhitespace()) k++
+                    out += (i..end) to (if (k < json.length && json[k] == ':') Token.Key else Token.Text)
+                    i = end + 1
+                }
+                c == '-' || c.isDigit() -> {
+                    var j = i + 1
+                    while (j < json.length && (json[j].isDigit() || json[j] in ".eE+-")) j++
+                    out += (i until j) to Token.Number
+                    i = j
+                }
+                c.isLetter() -> {
+                    var j = i + 1
+                    while (j < json.length && json[j].isLetter()) j++
+                    out += (i until j) to Token.Literal
+                    i = j
+                }
+                c in "{}[]:," -> {
+                    out += (i..i) to Token.Punctuation
+                    i++
+                }
+                else -> i++
+            }
+        }
+        return out
     }
 }
 
@@ -82,6 +133,7 @@ object ExpertFields {
         "question" to answer.questionId.toString(),
         "posted" to answer.postedAt.orDash(),
         "score" to answer.score.toString(),
+        "votes" to (answer.votesCount?.toString() ?: "-"),
         "myVote" to answer.userVote.toString(),
         "flowered" to answer.flowered.toString(),
         "byAsker" to answer.byAsker.toString(),
@@ -143,7 +195,8 @@ fun ExpertLine(text: String, modifier: Modifier = Modifier) {
 
 /**
  * Everything Stips sent about an item, for expert mode (#8): the fields the app reads, then each raw object
- * pretty-printed and selectable. *Copy* puts it all on the clipboard.
+ * pretty-printed and selectable. *Copy* puts it all on the clipboard. Left to right whatever the app's language, as
+ * code reads, and each kind of JSON piece in its own color (v0.27).
  */
 @Composable
 fun ServerDetailsDialog(title: String, fields: List<Pair<String, String>>, raw: List<Pair<String, String?>>, onDismiss: () -> Unit) {
@@ -159,30 +212,54 @@ fun ServerDetailsDialog(title: String, fields: List<Pair<String, String>>, raw: 
             }
         }
     }
+    val colors = MaterialTheme.colorScheme
+    val palette = remember(colors) {
+        mapOf(
+            ExpertJson.Token.Key to colors.primary,
+            ExpertJson.Token.Text to colors.tertiary,
+            ExpertJson.Token.Number to colors.secondary,
+            ExpertJson.Token.Literal to colors.error,
+            ExpertJson.Token.Punctuation to colors.onSurfaceVariant,
+        )
+    }
+    val colored = remember(pretty, palette) {
+        pretty.map { (label, json) ->
+            label to buildAnnotatedString {
+                append(json)
+                ExpertJson.tokens(json).forEach { (range, token) ->
+                    addStyle(SpanStyle(color = palette.getValue(token)), range.first, range.last + 1)
+                }
+            }
+        }
+    }
+    val code = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 11.sp, lineHeight = 14.sp, textDirection = TextDirection.Ltr)
     val copiedLabel = stringResource(R.string.expert_details)
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
-            SelectionContainer {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    fields.forEach { (key, value) ->
-                        Row(Modifier.padding(vertical = 1.dp)) {
-                            Text(
-                                key,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.widthIn(min = 96.dp),
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(value, style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace))
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                SelectionContainer {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        fields.forEach { (key, value) ->
+                            Row(Modifier.padding(vertical = 1.dp)) {
+                                Text(
+                                    key,
+                                    style = MaterialTheme.typography.labelMedium.copy(textDirection = TextDirection.Ltr),
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = colors.primary,
+                                    modifier = Modifier.widthIn(min = 96.dp),
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(value, style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace, textDirection = TextDirection.Ltr))
+                            }
                         }
-                    }
-                    pretty.forEach { (label, json) ->
-                        Spacer(Modifier.height(12.dp))
-                        Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                        Spacer(Modifier.height(4.dp))
-                        Text(json, fontFamily = FontFamily.Monospace, fontSize = 11.sp, lineHeight = 14.sp)
+                        colored.forEach { (label, json) ->
+                            Spacer(Modifier.height(12.dp))
+                            Text(label, style = MaterialTheme.typography.labelLarge, color = colors.primary)
+                            Spacer(Modifier.height(4.dp))
+                            Text(json, style = code)
+                        }
                     }
                 }
             }

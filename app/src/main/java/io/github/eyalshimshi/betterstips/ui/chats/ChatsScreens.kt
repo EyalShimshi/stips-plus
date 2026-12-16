@@ -211,6 +211,8 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import kotlin.math.roundToInt
+import io.github.eyalshimshi.betterstips.ui.components.usesStipsPlus
+import io.github.eyalshimshi.betterstips.ui.components.StipsPlusMark
 
 /** How often an open chat asks for new messages (the site's own chat asks every 1.6 s). */
 private const val CHAT_POLL_MS = 3_000L
@@ -733,7 +735,18 @@ private fun ConversationRow(
     Box {
         ListItem(
             headlineContent = {
-                Text(if (notes) stringResource(R.string.notes_title) else authorName(conversation.other), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (notes) {
+                    Text(stringResource(R.string.notes_title), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                } else {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(authorName(conversation.other), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                        // A Stips+ user (v0.27, D-212), as far as the app knows.
+                        if (usesStipsPlus(conversation.other)) {
+                            Spacer(Modifier.width(3.dp))
+                            StipsPlusMark(MaterialTheme.typography.bodyLarge)
+                        }
+                    }
+                }
             },
             supportingContent = { Text(supporting, maxLines = 1, overflow = TextOverflow.Ellipsis) },
             leadingContent = {
@@ -1000,7 +1013,14 @@ fun ConversationScreen(userId: Long, name: String, onBack: () -> Unit, onForward
                         if (notes) NotesAvatar(other, 36.dp) else PresenceAvatar(other, 36.dp, clickable = false)
                         Spacer(Modifier.width(10.dp))
                         Column {
-                            Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                                // A Stips+ user (v0.27, D-212).
+                                if (!notes && usesStipsPlus(userId)) {
+                                    Spacer(Modifier.width(3.dp))
+                                    StipsPlusMark(MaterialTheme.typography.titleMedium)
+                                }
+                            }
                             if (other.online && !notes) {
                                 Text(onlineText, style = MaterialTheme.typography.labelSmall, color = onlineColor())
                             }

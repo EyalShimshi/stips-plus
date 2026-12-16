@@ -201,6 +201,11 @@ Stips+ is a fast, native Android app for reading and answering questions on [sti
 | F-147 | Mark a chat unread (v0.27) | P1 | Hold a chat → *Mark as unread*: a dot by it, and on the Chats tab, until it's opened or marked read (D-204) |
 | F-148 | Export a chat (v0.27) | P2 | A chat's ⋮ → *Export chat*: all of it as a text file like WhatsApp's, sent to any app (D-205) |
 | F-149 | YouTube, Spotify and Pinterest links (v0.27) | P1 | YouTube and Spotify links in chats, attached to questions and answers, and in the text of questions, answers, pen-pal posts and thanks walls (right below the line with the link) get a card with the picture and title, and open their apps; Pinterest pictures open in the viewer (D-206, D-207) |
+| F-150 | The Stips+ mark and "+" (v0.27) | P1 | An invisible mark at the start of your bio tells other Stips+ users you use it (Settings → Privacy → *Show I use Stips+*, on); a small "+" by Stips+ users' names. Next to Stips++'s block, never in its way (D-211, D-212) |
+| F-151 | Likes and dislikes apart (v0.27) | P2 | Settings → Questions and answers (and the intro): each answer's arrows with their own numbers instead of one score (D-213) |
+| F-152 | What Stips++ users post (v0.27) | P1 | Their emoji names show as emoji, their repeated letters as letters, their GIFs and stickers as moving pictures; never sent by Stips+ (D-214 to D-216) |
+| F-153 | Stop updates from the shade (v0.27) | P1 | A question's notification: *Stop updates* and *Mark as read*; a flower's or a thanks message's: *Mark as read* (D-218) |
+| F-154 | Home's whole-page switch (v0.27) | P1 | In "רק חדשות" and "כמו באתר", the switch at the top: the new questions, or the hot questions and today's topics (D-219) |
 
 ## 7. Non-functional requirements
 
